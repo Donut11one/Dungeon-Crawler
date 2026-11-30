@@ -2,15 +2,16 @@ using UnityEngine;
 
 public enum ItemType
 {
-    Weapon,
-    RangedWeapon,
-    Tool,
-    Consumable,
-    Scrap
+    [System.Obsolete("Melee weapons are removed; use RangedWeapon.")]
+    Weapon = 0,
+    RangedWeapon = 1,
+    Tool = 2,
+    Consumable = 3,
+    Scrap = 4
 }
 
 /// <summary>
-/// Modular definition for all inventory items, weapons, consumables, and scrap.
+/// Modular definition for all inventory items, ranged weapons, consumables, and scrap.
 /// Designed for extensibility: new item types and behaviors can override OnUse or hook into combat.
 /// </summary>
 [CreateAssetMenu(fileName = "NewItemData", menuName = "DungeonCrawler/ItemData")]
@@ -21,14 +22,14 @@ public class ItemData : ScriptableObject
     [SerializeField] private string displayName = "Item Name";
     [TextArea(2, 4)]
     [SerializeField] private string description = "Item Description";
-    [SerializeField] private ItemType itemType = ItemType.Weapon;
+    [SerializeField] private ItemType itemType = ItemType.RangedWeapon;
     [SerializeField] private int maxStack = 1;
 
     [Header("UI Appearance")]
     [SerializeField] private Color slotColor = new Color(0.6f, 0.6f, 0.6f);
     [SerializeField] private Sprite icon;
 
-    [Header("Combat (Weapons / Tools / Fists)")]
+    [Header("Ranged Combat Stats")]
     [SerializeField] private int damage = 25;
     [SerializeField] private float attackCooldown = 1.2f;
     [SerializeField] private float attackWindup = 0.25f;
@@ -79,7 +80,7 @@ public class ItemData : ScriptableObject
     {
         get
         {
-            return itemType == ItemType.Weapon || itemType == ItemType.RangedWeapon;
+            return itemType == ItemType.RangedWeapon;
         }
     }
 

@@ -399,7 +399,7 @@ public class PlayerInventory : NetworkBehaviour
 
     /// <summary>
     /// Gets the ItemData for the currently selected hotbar slot.
-    /// Returns null if the slot is empty (which signifies using Fists!).
+    /// Returns null if the slot is empty.
     /// </summary>
     public ItemData GetSelectedItem()
     {
@@ -412,7 +412,7 @@ public class PlayerInventory : NetworkBehaviour
                 return ItemRegistry.GetItem(slot.itemId.ToString());
             }
         }
-        return null; // Empty slot = Fists!
+        return null; // Empty slot
     }
 
     /// <summary>

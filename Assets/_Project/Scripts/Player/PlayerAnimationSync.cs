@@ -11,7 +11,6 @@ public class PlayerAnimationSync : NetworkBehaviour
     private static readonly int SpeedParam = Animator.StringToHash("Speed");
     private static readonly int GroundedParam = Animator.StringToHash("IsGrounded");
     private static readonly int SprintingParam = Animator.StringToHash("IsSprinting");
-    private static readonly int AttackTrigger = Animator.StringToHash("Attack");
     private static readonly int DeadParam = Animator.StringToHash("IsDead");
 
     [Header("Controller Fallback")]
@@ -24,7 +23,6 @@ public class PlayerAnimationSync : NetworkBehaviour
     [SerializeField] private bool debugHasController;
 
     private PlayerController playerController;
-    private PlayerAttack playerAttack;
     private PlayerHealth playerHealth;
     private Rigidbody rb;
     private Animator animator;
@@ -33,7 +31,6 @@ public class PlayerAnimationSync : NetworkBehaviour
     private void Awake()
     {
         playerController = GetComponent<PlayerController>();
-        playerAttack = GetComponent<PlayerAttack>();
         playerHealth = GetComponent<PlayerHealth>();
         rb = GetComponent<Rigidbody>();
         EnsureAnimator();
@@ -103,11 +100,6 @@ public class PlayerAnimationSync : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
-        if (playerAttack != null)
-        {
-            playerAttack.CurrentCombatState.OnValueChanged += OnCombatStateChanged;
-        }
-
         if (playerHealth != null)
         {
             playerHealth.IsDead.OnValueChanged += OnDeadStateChanged;
@@ -116,11 +108,6 @@ public class PlayerAnimationSync : NetworkBehaviour
 
     public override void OnNetworkDespawn()
     {
-        if (playerAttack != null)
-        {
-            playerAttack.CurrentCombatState.OnValueChanged -= OnCombatStateChanged;
-        }
-
         if (playerHealth != null)
         {
             playerHealth.IsDead.OnValueChanged -= OnDeadStateChanged;
@@ -178,22 +165,6 @@ public class PlayerAnimationSync : NetworkBehaviour
         // 3. Sprinting status
         bool isSprinting = horizontalSpeed > 6.5f;
         animator.SetBool(SprintingParam, isSprinting);
-    }
-
-    private void OnCombatStateChanged(PlayerCombatState previous, PlayerCombatState current)
-    {
-        if (current == PlayerCombatState.Attacking)
-        {
-            if (animator == null)
-            {
-                animator = GetComponentInChildren<Animator>();
-            }
-
-            if (animator != null && animator.enabled)
-            {
-                animator.SetTrigger(AttackTrigger);
-            }
-        }
     }
 
     private void OnDeadStateChanged(bool previous, bool current)

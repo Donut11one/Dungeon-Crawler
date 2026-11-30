@@ -352,7 +352,10 @@ public class ArmoryShopUI : MonoBehaviour
         for (int i = 0; i < allItems.Count; i++)
         {
             ItemData it = allItems[i];
-            if (it != null && it.Type != ItemType.Scrap)
+#pragma warning disable CS0618
+            bool isPurchasable = it != null && it.Type != ItemType.Scrap && it.Type != ItemType.Weapon;
+#pragma warning restore CS0618
+            if (isPurchasable)
             {
                 shopItems.Add(it);
             }
@@ -365,7 +368,10 @@ public class ArmoryShopUI : MonoBehaviour
             for (int i = 0; i < allItems.Count; i++)
             {
                 ItemData it = allItems[i];
-                if (it != null && it.Type != ItemType.Scrap)
+#pragma warning disable CS0618
+                bool isPurchasable = it != null && it.Type != ItemType.Scrap && it.Type != ItemType.Weapon;
+#pragma warning restore CS0618
+                if (isPurchasable)
                 {
                     shopItems.Add(it);
                 }
@@ -419,15 +425,15 @@ public class ArmoryShopUI : MonoBehaviour
             DrawRect(new Rect(6f, itemY + 7f, 36f, 36f), item.SlotColor);
 
             // Item Name & Type
-            GUI.Label(new Rect(50f, itemY + 4f, 260f, 20f), $"{item.DisplayName}  [{item.Type}]", itemNameStyle);
+            string typeLabel = item.Type == ItemType.RangedWeapon ? "Ranged" : item.Type.ToString();
+            GUI.Label(new Rect(50f, itemY + 4f, 260f, 20f), $"{item.DisplayName}  [{typeLabel}]", itemNameStyle);
 
             // Stats / Description
             string statText;
-            if (item.Type == ItemType.Weapon || item.Type == ItemType.RangedWeapon)
+            if (item.Type == ItemType.RangedWeapon)
             {
-                string rangeNote = item.Type == ItemType.RangedWeapon ? $"  |  Rng: {item.AttackRange:0}m" : "";
                 string pelletNote = item.ItemId == "shotgun" ? "x8" : "";
-                statText = $"Dmg: {item.Damage}{pelletNote}  |  Speed: {item.AttackCooldown:0.00}s  |  Knockback: {item.KnockbackForce:0.0}{rangeNote}";
+                statText = $"Dmg: {item.Damage}{pelletNote}  |  Speed: {item.AttackCooldown:0.00}s  |  Knockback: {item.KnockbackForce:0.0}  |  Rng: {item.AttackRange:0}m";
             }
             else
             {

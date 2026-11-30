@@ -344,9 +344,9 @@ public class ModelImporterWizard : EditorWindow
                 CreateItemPrefabFromModel(modelAsset, path, ItemType.Scrap);
             }
 
-            if (GUILayout.Button("⚔️ Create Weapon", GUILayout.Height(24)))
+            if (GUILayout.Button("🔫 Create Ranged Weapon", GUILayout.Height(24)))
             {
-                CreateItemPrefabFromModel(modelAsset, path, ItemType.Weapon);
+                CreateItemPrefabFromModel(modelAsset, path, ItemType.RangedWeapon);
             }
 
             if (GUILayout.Button("🏛️ Create Prop", GUILayout.Height(24)))

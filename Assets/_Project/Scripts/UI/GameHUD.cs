@@ -394,10 +394,10 @@ public class GameHUD : MonoBehaviour
 
         int selectedSlot = inventory.SelectedSlotIndex.Value;
 
-        // Draw active item name & attack recharge bar centered above the hotbar
+        // Draw active item name & reload bar centered above the hotbar
         ItemData activeItem = inventory.GetSelectedItem();
-        string activeName = activeItem != null ? activeItem.DisplayName.ToUpper() : "FISTS";
-        Color activeColor = activeItem != null ? activeItem.SlotColor : new Color(0.9f, 0.9f, 0.9f);
+        string activeName = activeItem != null ? activeItem.DisplayName.ToUpper() : "EMPTY HANDS";
+        Color activeColor = activeItem != null ? activeItem.SlotColor : new Color(0.75f, 0.75f, 0.75f);
 
         PlayerRangedCombat rangedCombat = FindLocalPlayerRangedCombat();
         if (activeItem != null && activeItem.Type == ItemType.RangedWeapon && rangedCombat != null)
@@ -487,42 +487,14 @@ public class GameHUD : MonoBehaviour
         }
         else
         {
-            PlayerAttack localAttack = FindLocalPlayerAttack();
-            if (localAttack != null && localAttack.IsOnCooldown)
+            GUIStyle activeItemStyle = new GUIStyle(GUI.skin.label)
             {
-                float barW = 160f;
-                float barH = 4f;
-                float barX = (Screen.width - barW) * 0.5f;
-                float barY = startY - 26f;
-                float fillPct = localAttack.CooldownProgress;
-
-                DrawSolidRect(new Rect(barX - 1f, barY - 1f, barW + 2f, barH + 2f), new Color(0.05f, 0.05f, 0.05f, 0.85f));
-                DrawSolidRect(new Rect(barX, barY, barW, barH), new Color(0.2f, 0.2f, 0.2f, 0.65f));
-                Color fillColor = localAttack.IsAttacking ? new Color(1f, 0.25f, 0.1f) : new Color(0.2f, 0.7f, 1f);
-                DrawSolidRect(new Rect(barX, barY, barW * fillPct, barH), fillColor);
-
-                string stateTag = localAttack.IsAttacking ? $"[ SWINGING // {activeName} ]" : $"[ RECOVERING ({localAttack.AttackTimer:0.0}s) ]";
-                Color tagColor = localAttack.IsAttacking ? new Color(1f, 0.35f, 0.15f) : new Color(0.3f, 0.8f, 1f);
-                GUIStyle tagStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 11,
-                    alignment = TextAnchor.MiddleCenter,
-                    fontStyle = FontStyle.Bold
-                };
-                tagStyle.normal.textColor = tagColor;
-                GUI.Label(new Rect(barX - 50f, barY - 15f, barW + 100f, 15f), stateTag, tagStyle);
-            }
-            else
-            {
-                GUIStyle activeItemStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 13,
-                    alignment = TextAnchor.MiddleCenter,
-                    fontStyle = FontStyle.Bold
-                };
-                activeItemStyle.normal.textColor = activeColor;
-                GUI.Label(new Rect(startX - 50f, startY - 22f, totalWidth + 100f, 18f), $"[ {activeName} ]", activeItemStyle);
-            }
+                fontSize = 13,
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold
+            };
+            activeItemStyle.normal.textColor = activeColor;
+            GUI.Label(new Rect(startX - 50f, startY - 22f, totalWidth + 100f, 18f), $"[ {activeName} ]", activeItemStyle);
         }
 
         GUIStyle slotNumStyle = new GUIStyle(GUI.skin.label)
@@ -595,9 +567,9 @@ public class GameHUD : MonoBehaviour
             }
             else if (isSelected)
             {
-                // Selected empty slot shows "Fist"
-                itemNameStyle.normal.textColor = new Color(0.8f, 0.8f, 0.8f, 0.7f);
-                GUI.Label(new Rect(x, y + 15f, slotSize, 20f), "Fist", itemNameStyle);
+                // Selected empty slot shows "Empty"
+                itemNameStyle.normal.textColor = new Color(0.8f, 0.8f, 0.8f, 0.6f);
+                GUI.Label(new Rect(x, y + 15f, slotSize, 20f), "Empty", itemNameStyle);
             }
         }
     }
@@ -616,17 +588,16 @@ public class GameHUD : MonoBehaviour
 
         if (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameManager.GameState.Lobby)
         {
-            GUI.Label(rect, "[WASD] Move   |   [Space] Jump   |   [1-5] Hotbar   |   [Left Click] Attack / Shoot   |   [R] Reload   |   [E] Trade / Interact   |   [F] Agree to Dive", hintStyle);
+            GUI.Label(rect, "[WASD] Move   |   [Space] Jump   |   [1-5] Hotbar   |   [Left Click] Shoot / Use   |   [R] Reload   |   [E] Trade / Interact   |   [F] Agree to Dive", hintStyle);
         }
         else
         {
-            GUI.Label(rect, "[WASD] Move   |   [Space] Jump   |   [1-5] Hotbar   |   [Left Click] Attack / Shoot   |   [R] Reload   |   [E] Grab/Drop   |   [Right Click] Throw", hintStyle);
+            GUI.Label(rect, "[WASD] Move   |   [Space] Jump   |   [1-5] Hotbar   |   [Left Click] Shoot / Use   |   [R] Reload   |   [E] Grab/Drop   |   [Right Click] Throw", hintStyle);
         }
     }
 
     private void DrawCrosshair()
     {
-        PlayerAttack attack = FindLocalPlayerAttack();
         PlayerRangedCombat ranged = FindLocalPlayerRangedCombat();
         Color crossColor = Color.white;
         string crossChar = "+";
@@ -649,25 +620,12 @@ public class GameHUD : MonoBehaviour
                 crossChar = "+";
             }
         }
-        else if (attack != null)
-        {
-            if (attack.CurrentCombatState.Value == PlayerCombatState.Attacking)
-            {
-                crossColor = new Color(1f, 0.25f, 0.1f);
-                crossChar = "x";
-            }
-            else if (attack.CurrentCombatState.Value == PlayerCombatState.Cooldown)
-            {
-                crossColor = new Color(0.2f, 0.65f, 0.95f, 0.85f);
-                crossChar = "·";
-            }
-        }
 
         crosshairStyle.normal.textColor = crossColor;
         Rect rect = new Rect(Screen.width / 2f - 15f, Screen.height / 2f - 15f, 30f, 30f);
         GUI.Label(rect, crossChar, crosshairStyle);
 
-        // Under crosshair: Draw slim reload or attack recharge indicator
+        // Under crosshair: Draw slim reload indicator for ranged weapons
         if (ranged != null && ranged.IsHoldingRangedWeapon && ranged.IsReloading)
         {
             float fillPct = ranged.ReloadProgress;
@@ -679,19 +637,6 @@ public class GameHUD : MonoBehaviour
             DrawSolidRect(new Rect(barX - 1f, barY - 1f, barW + 2f, barH + 2f), new Color(0.05f, 0.05f, 0.05f, 0.8f));
             DrawSolidRect(new Rect(barX, barY, barW, barH), new Color(0.2f, 0.2f, 0.2f, 0.6f));
             DrawSolidRect(new Rect(barX, barY, barW * fillPct, barH), new Color(1f, 0.85f, 0.2f));
-        }
-        else if (attack != null && attack.IsOnCooldown)
-        {
-            float fillPct = attack.CooldownProgress;
-            float barW = 28f;
-            float barH = 3f;
-            float barX = Screen.width / 2f - barW * 0.5f;
-            float barY = Screen.height / 2f + 16f;
-
-            DrawSolidRect(new Rect(barX - 1f, barY - 1f, barW + 2f, barH + 2f), new Color(0.05f, 0.05f, 0.05f, 0.8f));
-            DrawSolidRect(new Rect(barX, barY, barW, barH), new Color(0.2f, 0.2f, 0.2f, 0.6f));
-            Color fillColor = attack.IsAttacking ? new Color(1f, 0.25f, 0.1f) : new Color(0.2f, 0.7f, 1f);
-            DrawSolidRect(new Rect(barX, barY, barW * fillPct, barH), fillColor);
         }
     }
 
@@ -1509,22 +1454,6 @@ public class GameHUD : MonoBehaviour
         }
 
         return playerObj.GetComponent<PlayerInventory>();
-    }
-
-    private PlayerAttack FindLocalPlayerAttack()
-    {
-        if (NetworkManager.Singleton == null || NetworkManager.Singleton.LocalClient == null)
-        {
-            return null;
-        }
-
-        NetworkObject playerObj = NetworkManager.Singleton.LocalClient.PlayerObject;
-        if (playerObj == null)
-        {
-            return null;
-        }
-
-        return playerObj.GetComponent<PlayerAttack>();
     }
 
     private PlayerRangedCombat FindLocalPlayerRangedCombat()

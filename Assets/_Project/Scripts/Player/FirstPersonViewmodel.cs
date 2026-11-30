@@ -188,7 +188,7 @@ public class FirstPersonViewmodel : NetworkBehaviour
 
         if (item == null)
         {
-            return; // Fists (no weapon model)
+            return; // Empty hands (no weapon model)
         }
 
         currentModel = new GameObject($"Viewmodel_{item.ItemId}");
@@ -203,12 +203,6 @@ public class FirstPersonViewmodel : NetworkBehaviour
                 break;
             case "shotgun":
                 BuildShotgunModel(currentModel.transform);
-                break;
-            case "crowbar":
-                BuildCrowbarModel(currentModel.transform);
-                break;
-            case "stun_baton":
-                BuildStunBatonModel(currentModel.transform);
                 break;
             case "medkit":
                 BuildMedkitModel(currentModel.transform);
@@ -266,36 +260,6 @@ public class FirstPersonViewmodel : NetworkBehaviour
 
         // Rear stock / pistol grip
         CreatePart(parent, "Stock", new Vector3(0f, -0.07f, -0.12f), new Vector3(0.052f, 0.13f, 0.16f), woodGrip, Quaternion.Euler(22f, 0f, 0f));
-    }
-
-    private void BuildCrowbarModel(Transform parent)
-    {
-        Color crowbarRed = new Color(0.85f, 0.25f, 0.20f);
-        Color steelBevel = new Color(0.70f, 0.72f, 0.75f);
-
-        // Main shaft
-        CreatePart(parent, "Shaft", new Vector3(0f, 0f, 0.15f), new Vector3(0.035f, 0.035f, 0.44f), crowbarRed);
-
-        // Curved hook end
-        CreatePart(parent, "Hook", new Vector3(0f, 0.04f, 0.36f), new Vector3(0.035f, 0.09f, 0.045f), crowbarRed, Quaternion.Euler(-35f, 0f, 0f));
-
-        // Chisel claws
-        CreatePart(parent, "Claw", new Vector3(0f, 0.07f, 0.39f), new Vector3(0.045f, 0.015f, 0.05f), steelBevel);
-    }
-
-    private void BuildStunBatonModel(Transform parent)
-    {
-        Color batonBlack = new Color(0.15f, 0.16f, 0.18f);
-        Color stunCyan = new Color(0.15f, 0.85f, 1.0f);
-
-        // Rubber grip
-        CreatePart(parent, "Grip", new Vector3(0f, -0.05f, 0.02f), new Vector3(0.038f, 0.038f, 0.16f), batonBlack);
-
-        // Reinforced shaft
-        CreatePart(parent, "Shaft", new Vector3(0f, 0f, 0.22f), new Vector3(0.034f, 0.034f, 0.28f), batonBlack);
-
-        // Arc discharge head (glowing cyan)
-        CreatePart(parent, "StunHead", new Vector3(0f, 0.005f, 0.38f), new Vector3(0.055f, 0.055f, 0.12f), stunCyan);
     }
 
     private void BuildMedkitModel(Transform parent)

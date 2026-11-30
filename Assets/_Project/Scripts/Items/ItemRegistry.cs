@@ -104,7 +104,10 @@ public static class ItemRegistry
             ItemData[] assets = Resources.LoadAll<ItemData>("");
             for (int i = 0; i < assets.Length; i++)
             {
-                if (assets[i] != null && !string.IsNullOrEmpty(assets[i].ItemId))
+#pragma warning disable CS0618
+                bool isLegacyMelee = assets[i] != null && assets[i].Type == ItemType.Weapon;
+#pragma warning restore CS0618
+                if (assets[i] != null && !isLegacyMelee && !string.IsNullOrEmpty(assets[i].ItemId))
                 {
                     Registry[assets[i].ItemId] = assets[i];
                 }
@@ -186,11 +189,18 @@ public static class ItemRegistry
                 continue;
             }
 
-            ItemType type = ItemType.Weapon;
+            ItemType type = ItemType.RangedWeapon;
             if (!string.IsNullOrEmpty(data.itemType))
             {
                 System.Enum.TryParse(data.itemType, true, out type);
             }
+
+#pragma warning disable CS0618
+            if (type == ItemType.Weapon || data.itemId == "crowbar" || data.itemId == "stun_baton")
+            {
+                continue;
+            }
+#pragma warning restore CS0618
 
             Color slotColor = Color.gray;
             if (!string.IsNullOrEmpty(data.slotColorHex))
@@ -299,46 +309,7 @@ public static class ItemRegistry
 
     private static void RegisterDefaultItems()
     {
-        // 1. Melee Weapons (2 items: Crowbar and Stun Baton)
-        if (!Registry.ContainsKey("crowbar"))
-        {
-            Register(ItemData.CreateRuntime(
-                "crowbar",
-                "Crowbar",
-                "Classic utility prybar. Fast swings with moderate knockback.",
-                ItemType.Weapon,
-                28,
-                1.10f,
-                2.4f,
-                7.5f,
-                new Color(0.85f, 0.35f, 0.30f),
-                1,
-                45,
-                0.22f,
-                0.50f
-            ));
-        }
-
-        if (!Registry.ContainsKey("stun_baton"))
-        {
-            Register(ItemData.CreateRuntime(
-                "stun_baton",
-                "Stun Baton",
-                "Security guard riot baton. Delivers immense concussive knockback.",
-                ItemType.Weapon,
-                22,
-                1.30f,
-                2.5f,
-                14.0f,
-                new Color(0.20f, 0.75f, 0.90f),
-                1,
-                75,
-                0.25f,
-                0.60f
-            ));
-        }
-
-        // 2. Ranged Weapons (2 items: Pneumatic Nailgun and Breaching Shotgun)
+        // 1. Ranged Weapons (2 items: Pneumatic Nailgun and Breaching Shotgun)
         if (!Registry.ContainsKey("nailgun"))
         {
             Register(ItemData.CreateRuntime(
@@ -402,12 +373,12 @@ public static class ItemRegistry
             Register(ItemData.CreateRuntime(
                 "flashlight",
                 "Tactical Flashlight",
-                "Heavy-duty tactical torch. Left-click to illuminate subterranean darkness.",
+                "Heavy-duty tactical torch. Left-click or [F] to illuminate subterranean darkness.",
                 ItemType.Tool,
-                5,
+                0,
                 0.50f,
                 2.0f,
-                2.0f,
+                0.0f,
                 new Color(0.95f, 0.90f, 0.25f),
                 1,
                 15,
