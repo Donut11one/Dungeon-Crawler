@@ -384,19 +384,20 @@ public class GameHUD : MonoBehaviour
             return;
         }
 
-        int slotCount = PlayerInventory.HotbarSlotCount;
-        float slotSize = 46f;
-        float slotSpacing = 6f;
-        float totalWidth = slotCount * slotSize + (slotCount - 1) * slotSpacing;
+        float slotW = 88f;
+        float slotH = 62f;
+        float centerGap = 52f;
+        float totalWidth = slotW * 2f + centerGap;
 
         float startX = (Screen.width - totalWidth) * 0.5f;
-        float startY = Screen.height - 90f;
+        float startY = Screen.height - 96f;
 
-        int selectedSlot = inventory.SelectedSlotIndex.Value;
+        int selectedDropSlot = inventory.SelectedSlotIndex.Value;
 
-        // Draw active item name & reload bar centered above the hotbar
-        ItemData activeItem = inventory.GetSelectedItem();
-        string activeName = activeItem != null ? activeItem.DisplayName.ToUpper() : "EMPTY HANDS";
+        // Draw Right Hand (usable) item status & reload bar centered above the hand slots
+        ItemData activeItem = inventory.GetRightHandItem();
+        ItemData leftItem = inventory.GetLeftHandItem();
+        string activeName = activeItem != null ? activeItem.DisplayName.ToUpper() : "RIGHT HAND EMPTY";
         Color activeColor = activeItem != null ? activeItem.SlotColor : new Color(0.75f, 0.75f, 0.75f);
 
         PlayerRangedCombat rangedCombat = FindLocalPlayerRangedCombat();
@@ -432,7 +433,7 @@ public class GameHUD : MonoBehaviour
                     fontStyle = FontStyle.Bold
                 };
                 emptyStyle.normal.textColor = new Color(1f, 0.25f, 0.25f);
-                GUI.Label(new Rect(startX - 75f, startY - 23f, totalWidth + 150f, 20f), $"[ {activeName}  -  EMPTY! PRESS 'R' TO RELOAD ]", emptyStyle);
+                GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  -  EMPTY! PRESS 'R' TO RELOAD ]", emptyStyle);
             }
             else
             {
@@ -443,7 +444,7 @@ public class GameHUD : MonoBehaviour
                     fontStyle = FontStyle.Bold
                 };
                 activeItemStyle.normal.textColor = activeColor;
-                GUI.Label(new Rect(startX - 75f, startY - 23f, totalWidth + 150f, 20f), $"[ {activeName}  |  AMMO: {rangedCombat.CurrentAmmo}/{rangedCombat.MaxAmmo}  (R: Reload) ]", activeItemStyle);
+                GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  |  AMMO: {rangedCombat.CurrentAmmo}/{rangedCombat.MaxAmmo}  (R: Reload) ]", activeItemStyle);
             }
         }
         else if (activeItem != null && activeItem.Type == ItemType.Consumable)
@@ -455,7 +456,7 @@ public class GameHUD : MonoBehaviour
                 fontStyle = FontStyle.Bold
             };
             activeItemStyle.normal.textColor = activeColor;
-            GUI.Label(new Rect(startX - 75f, startY - 23f, totalWidth + 150f, 20f), $"[ {activeName}  |  [L-Click] Heal +50 HP ]", activeItemStyle);
+            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  |  [L-Click] Heal +50 HP ]", activeItemStyle);
         }
         else if (activeItem != null && activeItem.ItemId == "flashlight")
         {
@@ -467,7 +468,7 @@ public class GameHUD : MonoBehaviour
             };
             activeItemStyle.normal.textColor = activeColor;
             string state = inventory.IsFlashlightShining ? "ON" : "OFF";
-            GUI.Label(new Rect(startX - 75f, startY - 23f, totalWidth + 150f, 20f), $"[ {activeName} ({state})  |  [L-Click] / [F] Toggle Beam ]", activeItemStyle);
+            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName} ({state})  |  [L-Click] / [F] Toggle Beam ]", activeItemStyle);
         }
         else if (activeItem != null && activeItem.Type == ItemType.Scrap)
         {
@@ -478,12 +479,20 @@ public class GameHUD : MonoBehaviour
                 fontStyle = FontStyle.Bold
             };
             activeItemStyle.normal.textColor = activeColor;
-            int totalVal = activeItem.BuyPrice;
-            if (inventory.Slots != null && selectedSlot >= 0 && selectedSlot < inventory.Slots.Count)
+            InventorySlot rightSlot = inventory.GetRightHandSlot();
+            int totalVal = activeItem.BuyPrice * Mathf.Max(1, rightSlot.count);
+            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  |  SALVAGE VALUE: ${totalVal}  (Sell at Shop) ]", activeItemStyle);
+        }
+        else if (leftItem != null)
+        {
+            GUIStyle swapHintStyle = new GUIStyle(GUI.skin.label)
             {
-                totalVal *= inventory.Slots[selectedSlot].count;
-            }
-            GUI.Label(new Rect(startX - 75f, startY - 23f, totalWidth + 150f, 20f), $"[ {activeName}  |  SALVAGE VALUE: ${totalVal}  (Sell at Shop) ]", activeItemStyle);
+                fontSize = 12,
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold
+            };
+            swapHintStyle.normal.textColor = new Color(0.82f, 0.90f, 1f);
+            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ RIGHT HAND EMPTY  —  Press TAB to swap {leftItem.DisplayName} ]", swapHintStyle);
         }
         else
         {
@@ -494,16 +503,15 @@ public class GameHUD : MonoBehaviour
                 fontStyle = FontStyle.Bold
             };
             activeItemStyle.normal.textColor = activeColor;
-            GUI.Label(new Rect(startX - 50f, startY - 22f, totalWidth + 100f, 18f), $"[ {activeName} ]", activeItemStyle);
+            GUI.Label(new Rect(startX - 60f, startY - 23f, totalWidth + 120f, 18f), "[ BOTH HANDS EMPTY ]", activeItemStyle);
         }
 
-        GUIStyle slotNumStyle = new GUIStyle(GUI.skin.label)
+        GUIStyle handHeaderStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
-            alignment = TextAnchor.UpperLeft,
+            alignment = TextAnchor.MiddleCenter,
             fontStyle = FontStyle.Bold
         };
-        slotNumStyle.normal.textColor = new Color(0.75f, 0.75f, 0.75f, 0.8f);
 
         GUIStyle itemNameStyle = new GUIStyle(GUI.skin.label)
         {
@@ -520,58 +528,73 @@ public class GameHUD : MonoBehaviour
         };
         countStyle.normal.textColor = Color.yellow;
 
-        for (int i = 0; i < slotCount; i++)
+        int[] handOrder = { PlayerInventory.LeftHandSlotIndex, PlayerInventory.RightHandSlotIndex };
+        for (int idx = 0; idx < handOrder.Length; idx++)
         {
-            float x = startX + i * (slotSize + slotSpacing);
+            int slotIndex = handOrder[idx];
+            bool isRightHand = (slotIndex == PlayerInventory.RightHandSlotIndex);
+            bool isDropSelected = (slotIndex == selectedDropSlot);
+
+            float x = isRightHand ? (startX + slotW + centerGap) : startX;
             float y = startY;
-            Rect slotRect = new Rect(x, y, slotSize, slotSize);
+            Rect slotRect = new Rect(x, y, slotW, slotH);
 
-            bool isSelected = (i == selectedSlot);
-
-            // Slot outer border (Thick gold border for selected slot!)
-            if (isSelected)
+            if (isDropSelected)
             {
-                DrawSolidRect(new Rect(x - 3f, y - 3f, slotSize + 6f, slotSize + 6f), new Color(1f, 0.85f, 0.2f, 0.95f));
-                DrawSolidRect(slotRect, new Color(0.22f, 0.22f, 0.22f, 0.9f));
+                DrawSolidRect(new Rect(x - 3f, y - 3f, slotW + 6f, slotH + 6f), new Color(1f, 0.85f, 0.2f, 0.95f));
+                DrawSolidRect(slotRect, new Color(0.20f, 0.20f, 0.22f, 0.92f));
+            }
+            else if (isRightHand)
+            {
+                DrawSolidRect(new Rect(x - 2f, y - 2f, slotW + 4f, slotH + 4f), new Color(0.35f, 0.72f, 0.45f, 0.85f));
+                DrawSolidRect(slotRect, new Color(0.15f, 0.16f, 0.16f, 0.85f));
             }
             else
             {
-                DrawSolidRect(new Rect(x - 1f, y - 1f, slotSize + 2f, slotSize + 2f), new Color(0.08f, 0.08f, 0.08f, 0.85f));
-                DrawSolidRect(slotRect, new Color(0.14f, 0.14f, 0.14f, 0.75f));
+                DrawSolidRect(new Rect(x - 1f, y - 1f, slotW + 2f, slotH + 2f), new Color(0.10f, 0.12f, 0.16f, 0.85f));
+                DrawSolidRect(slotRect, new Color(0.13f, 0.14f, 0.17f, 0.80f));
             }
 
-            // Slot number indicator "1", "2"...
-            GUI.Label(new Rect(x + 3f, y + 2f, 20f, 14f), $"{i + 1}", slotNumStyle);
+            // Top role strip distinguishing Hold-only Left Hand vs Usable Right Hand
+            Color headerBg = isRightHand ? new Color(0.18f, 0.42f, 0.25f, 0.9f) : new Color(0.18f, 0.22f, 0.30f, 0.85f);
+            DrawSolidRect(new Rect(x, y, slotW, 16f), headerBg);
+            handHeaderStyle.normal.textColor = isRightHand ? new Color(0.75f, 1f, 0.78f) : new Color(0.78f, 0.86f, 0.98f);
+            string headerLabel = isRightHand ? "[2] RIGHT • USE" : "[1] LEFT • HOLD";
+            GUI.Label(new Rect(x, y, slotW, 16f), headerLabel, handHeaderStyle);
 
-            InventorySlot slot = inventory.GetSlot(i);
+            InventorySlot slot = inventory.GetSlot(slotIndex);
             if (!slot.IsEmpty)
             {
                 ItemData item = ItemRegistry.GetItem(slot.itemId.ToString());
                 if (item != null)
                 {
-                    // Rudimentary colored inner box representing the item
-                    float iconSize = 20f;
-                    Rect iconRect = new Rect(x + (slotSize - iconSize) * 0.5f, y + 9f, iconSize, iconSize);
+                    float iconSize = 18f;
+                    Rect iconRect = new Rect(x + (slotW - iconSize) * 0.5f, y + 21f, iconSize, iconSize);
                     DrawSolidRect(iconRect, item.SlotColor);
 
-                    // Short display label
-                    string shortName = item.DisplayName.Length > 6 ? item.DisplayName.Substring(0, 5) + "." : item.DisplayName;
+                    string shortName = item.DisplayName.Length > 11 ? item.DisplayName.Substring(0, 10) + "." : item.DisplayName;
                     itemNameStyle.normal.textColor = Color.white;
-                    GUI.Label(new Rect(x, y + 28f, slotSize, 16f), shortName, itemNameStyle);
+                    GUI.Label(new Rect(x + 2f, y + 41f, slotW - 4f, 18f), shortName, itemNameStyle);
 
                     if (slot.count > 1)
                     {
-                        GUI.Label(new Rect(x, y, slotSize - 3f, slotSize - 2f), $"{slot.count}", countStyle);
+                        GUI.Label(new Rect(x, y, slotW - 4f, slotH - 2f), $"x{slot.count}", countStyle);
                     }
                 }
             }
-            else if (isSelected)
+            else
             {
-                // Selected empty slot shows "Empty"
-                itemNameStyle.normal.textColor = new Color(0.8f, 0.8f, 0.8f, 0.6f);
-                GUI.Label(new Rect(x, y + 15f, slotSize, 20f), "Empty", itemNameStyle);
+                itemNameStyle.normal.textColor = new Color(0.75f, 0.75f, 0.75f, 0.55f);
+                GUI.Label(new Rect(x, y + 27f, slotW, 20f), "Empty", itemNameStyle);
             }
         }
+
+        // Center [TAB] Swap Hands badge
+        Rect swapPill = new Rect(startX + slotW + 5f, startY + 14f, centerGap - 10f, 34f);
+        DrawSolidRect(new Rect(swapPill.x - 1f, swapPill.y - 1f, swapPill.width + 2f, swapPill.height + 2f), new Color(0.28f, 0.32f, 0.38f, 0.85f));
+        DrawSolidRect(swapPill, new Color(0.11f, 0.13f, 0.16f, 0.9f));
+        handHeaderStyle.normal.textColor = new Color(0.92f, 0.95f, 1f);
+        GUI.Label(swapPill, "⇄\nTAB", handHeaderStyle);
     }
 
     private void DrawControlsHint()
@@ -583,16 +606,16 @@ public class GameHUD : MonoBehaviour
         };
         hintStyle.normal.textColor = new Color(0.9f, 0.9f, 0.9f, 0.75f);
 
-        float hintW = Screen.width - 500f;
-        Rect rect = new Rect(250f, Screen.height - 28f, hintW, 25f);
+        float hintW = Screen.width - 120f;
+        Rect rect = new Rect(60f, Screen.height - 28f, hintW, 25f);
 
         if (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameManager.GameState.Lobby)
         {
-            GUI.Label(rect, "[WASD] Move   |   [Space] Jump   |   [1-5] Hotbar   |   [Left Click] Shoot / Use   |   [R] Reload   |   [E] Trade / Interact   |   [F] Agree to Dive", hintStyle);
+            GUI.Label(rect, "[WASD] Move  |  [Space] Jump  |  [TAB] Swap Hands  |  [1/2] Select  [Q] Drop  |  [L-Click] Use Right  |  [R] Reload  |  [E] Interact  |  [F] Light/Ready", hintStyle);
         }
         else
         {
-            GUI.Label(rect, "[WASD] Move   |   [Space] Jump   |   [1-5] Hotbar   |   [Left Click] Shoot / Use   |   [R] Reload   |   [E] Grab/Drop   |   [Right Click] Throw", hintStyle);
+            GUI.Label(rect, "[WASD] Move  |  [Space] Jump  |  [TAB] Swap Hands  |  [1/2] Select  [Q] Drop  |  [L-Click] Use Right  |  [R] Reload  |  [E] Grab  |  [R-Click] Throw  |  [F] Light", hintStyle);
         }
     }
 

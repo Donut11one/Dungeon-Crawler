@@ -27,6 +27,8 @@ public class PlayerRangedCombat : NetworkBehaviour
     private float reloadTimer;
     private float currentReloadDuration;
     private bool isReloading;
+    private string reloadingWeaponId = string.Empty;
+    private string lastRightHandItemId = string.Empty;
 
     private PlayerInventory inventory;
     private PlayerController playerController;
@@ -43,7 +45,7 @@ public class PlayerRangedCombat : NetworkBehaviour
             {
                 return false;
             }
-            ItemData active = inventory.GetSelectedItem();
+            ItemData active = inventory.GetRightHandItem();
             return active != null && active.Type == ItemType.RangedWeapon;
         }
     }
@@ -56,7 +58,7 @@ public class PlayerRangedCombat : NetworkBehaviour
             {
                 return 0;
             }
-            ItemData active = inventory.GetSelectedItem();
+            ItemData active = inventory.GetRightHandItem();
             if (active == null || active.Type != ItemType.RangedWeapon)
             {
                 return 0;
@@ -74,7 +76,7 @@ public class PlayerRangedCombat : NetworkBehaviour
             {
                 return 0;
             }
-            ItemData active = inventory.GetSelectedItem();
+            ItemData active = inventory.GetRightHandItem();
             if (active == null || active.Type != ItemType.RangedWeapon)
             {
                 return 0;
@@ -172,6 +174,18 @@ public class PlayerRangedCombat : NetworkBehaviour
             playerCam.transform.localRotation = Quaternion.identity;
         }
 
+        // Detect if the usable Right Hand item changed (e.g. swapped hands or dropped weapon)
+        ItemData activeRightItem = inventory != null ? inventory.GetRightHandItem() : null;
+        string currentRightId = activeRightItem != null ? activeRightItem.ItemId : string.Empty;
+        if (currentRightId != lastRightHandItemId)
+        {
+            lastRightHandItemId = currentRightId;
+            if (isReloading)
+            {
+                CancelReload();
+            }
+        }
+
         // Update fire cooldown timer
         if (fireTimer > 0f)
         {
@@ -181,10 +195,17 @@ public class PlayerRangedCombat : NetworkBehaviour
         // Update reload timer
         if (isReloading)
         {
-            reloadTimer -= Time.deltaTime;
-            if (reloadTimer <= 0f)
+            if (activeRightItem == null || activeRightItem.ItemId != reloadingWeaponId)
             {
-                CompleteReload();
+                CancelReload();
+            }
+            else
+            {
+                reloadTimer -= Time.deltaTime;
+                if (reloadTimer <= 0f)
+                {
+                    CompleteReload();
+                }
             }
         }
 
@@ -202,12 +223,12 @@ public class PlayerRangedCombat : NetworkBehaviour
         {
             if (isReloading)
             {
-                isReloading = false;
+                CancelReload();
             }
             return;
         }
 
-        ItemData activeWeapon = inventory.GetSelectedItem();
+        ItemData activeWeapon = inventory.GetRightHandItem();
         if (activeWeapon == null)
         {
             return;
@@ -223,7 +244,7 @@ public class PlayerRangedCombat : NetworkBehaviour
             }
         }
 
-        // Left Click: Shoot Ranged Weapon
+        // Left Click: Shoot Ranged Weapon (Right Hand only)
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
             if (fireTimer <= 0f && !isReloading)
@@ -242,9 +263,36 @@ public class PlayerRangedCombat : NetworkBehaviour
         }
     }
 
+    /// <summary>
+    /// Cancels ongoing reload when the Right Hand item swaps, drops, or changes.
+    /// </summary>
+    public void OnRightHandItemChanged()
+    {
+        ItemData activeRightItem = inventory != null ? inventory.GetRightHandItem() : null;
+        lastRightHandItemId = activeRightItem != null ? activeRightItem.ItemId : string.Empty;
+        CancelReload();
+    }
+
+    private void CancelReload()
+    {
+        if (!isReloading)
+        {
+            return;
+        }
+
+        isReloading = false;
+        reloadTimer = 0f;
+        reloadingWeaponId = string.Empty;
+        if (viewmodel != null)
+        {
+            viewmodel.CancelReloadAnimation();
+        }
+    }
+
     private void StartReload(ItemData weapon)
     {
         isReloading = true;
+        reloadingWeaponId = weapon.ItemId;
         currentReloadDuration = weapon.ItemId == "shotgun" ? shotgunReloadTime : nailgunReloadTime;
         reloadTimer = currentReloadDuration;
 
@@ -259,9 +307,15 @@ public class PlayerRangedCombat : NetworkBehaviour
     private void CompleteReload()
     {
         isReloading = false;
+        reloadingWeaponId = string.Empty;
 
-        ItemData activeWeapon = inventory != null ? inventory.GetSelectedItem() : null;
-        if (activeWeapon != null && activeWeapon.ItemId == "shotgun")
+        ItemData activeWeapon = inventory != null ? inventory.GetRightHandItem() : null;
+        if (activeWeapon == null || activeWeapon.Type != ItemType.RangedWeapon)
+        {
+            return;
+        }
+
+        if (activeWeapon.ItemId == "shotgun")
         {
             shotgunAmmo = shotgunMaxMag;
         }

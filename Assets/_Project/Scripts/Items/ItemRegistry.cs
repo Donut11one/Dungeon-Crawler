@@ -39,7 +39,7 @@ public static class ItemRegistry
         public string displayName;
         public string description;
         public int value = 50;
-        public int maxStack = 10;
+        public int maxStack = 1;
         public string slotColorHex = "#E633D9";
     }
 
@@ -218,7 +218,7 @@ public static class ItemRegistry
                 data.attackRange,
                 data.knockbackForce,
                 slotColor,
-                data.maxStack > 0 ? data.maxStack : 1,
+                1,
                 data.buyPrice > 0 ? data.buyPrice : 25,
                 data.attackWindup > 0f ? data.attackWindup : 0.25f,
                 data.attackRecovery > 0f ? data.attackRecovery : 0.55f
@@ -293,7 +293,7 @@ public static class ItemRegistry
                 0.0f,   // range
                 0.0f,   // knockback
                 slotColor,
-                data.maxStack > 0 ? data.maxStack : 10,
+                1,
                 data.value > 0 ? data.value : 50,
                 0.0f,   // windup
                 0.0f    // recovery
@@ -361,7 +361,7 @@ public static class ItemRegistry
                 1.5f,
                 0.0f,
                 new Color(0.25f, 0.85f, 0.35f),
-                5,
+                1,
                 25,
                 0.20f,
                 0.50f
@@ -400,7 +400,7 @@ public static class ItemRegistry
                 0.0f,
                 0.0f,
                 new Color(0.90f, 0.20f, 0.85f),
-                10,
+                1,
                 100,
                 0.0f,
                 0.0f
@@ -419,7 +419,7 @@ public static class ItemRegistry
                 0.0f,
                 0.0f,
                 new Color(1f, 0.84f, 0f),
-                10,
+                1,
                 150,
                 0.0f,
                 0.0f
@@ -438,7 +438,7 @@ public static class ItemRegistry
                 0.0f,
                 0.0f,
                 new Color(0.20f, 0.90f, 0.60f),
-                10,
+                1,
                 75,
                 0.0f,
                 0.0f
@@ -457,7 +457,7 @@ public static class ItemRegistry
                 0.0f,
                 0.0f,
                 new Color(0.65f, 0.70f, 0.75f),
-                10,
+                1,
                 40,
                 0.0f,
                 0.0f

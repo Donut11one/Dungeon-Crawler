@@ -4,18 +4,22 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Modular player inventory and Minecraft-style hotbar system.
-/// Server-authoritative slot storage using NGO NetworkList.
-/// Owner-authoritative slot selection for zero-latency active item switching.
+/// Dual-hand player inventory system (Left Hand = hold only, Right Hand = hold & use).
+/// Server-authoritative 2-slot storage using NGO NetworkList.
+/// Owner-authoritative drop-target selection for dropping either hand cleanly.
 /// </summary>
 public class PlayerInventory : NetworkBehaviour
 {
-    public const int HotbarSlotCount = 5;
+    public const int LeftHandSlotIndex = 0;
+    public const int RightHandSlotIndex = 1;
+    public const int HotbarSlotCount = 2;
 
     public NetworkList<InventorySlot> Slots;
 
+    // Tracks which hand is highlighted as the [Q] Drop target (Left=0, Right=1).
+    // Gameplay item usage (fire/reload/heal/flashlight) ALWAYS uses RightHandSlotIndex.
     public NetworkVariable<int> SelectedSlotIndex = new NetworkVariable<int>(
-        0,
+        RightHandSlotIndex,
         NetworkVariableReadPermission.Everyone,
         NetworkVariableWritePermission.Owner
     );
@@ -27,6 +31,7 @@ public class PlayerInventory : NetworkBehaviour
     );
 
     private PlayerAttack playerAttack;
+    private PlayerRangedCombat playerRangedCombat;
     private PlayerController playerController;
     private FirstPersonViewmodel viewmodel;
     private Camera ownerCamera;
@@ -37,10 +42,12 @@ public class PlayerInventory : NetworkBehaviour
     private Light thirdPersonFlashlightGlow;
     private Material thirdPersonFlashlightLensMat;
     private readonly RaycastHit[] flashlightWallHits = new RaycastHit[8];
+    private string lastObservedRightHandItemId = string.Empty;
 
     private void Awake()
     {
         playerAttack = GetComponent<PlayerAttack>();
+        playerRangedCombat = GetComponent<PlayerRangedCombat>();
         playerController = GetComponent<PlayerController>();
         viewmodel = GetComponent<FirstPersonViewmodel>();
         ownerCamera = GetComponentInChildren<Camera>(true);
@@ -52,8 +59,10 @@ public class PlayerInventory : NetworkBehaviour
         );
     }
 
-    private Transform thirdPersonHolder;
-    private GameObject currentThirdPersonVisual;
+    private Transform thirdPersonRightHolder;
+    private Transform thirdPersonLeftHolder;
+    private GameObject currentThirdPersonRightVisual;
+    private GameObject currentThirdPersonLeftVisual;
 
     public override void OnNetworkSpawn()
     {
@@ -65,7 +74,7 @@ public class PlayerInventory : NetworkBehaviour
 
         if (IsServer)
         {
-            // Initialize 5 empty hotbar slots if empty
+            // Initialize 2 empty hand slots (0 = Left Hand, 1 = Right Hand)
             if (Slots.Count == 0)
             {
                 for (int i = 0; i < HotbarSlotCount; i++)
@@ -74,14 +83,22 @@ public class PlayerInventory : NetworkBehaviour
                 }
             }
 
-            // Contractor starter gear: Tactical Flashlight in hotbar
+            // Contractor starter gear: Tactical Flashlight equipped in usable Right Hand
             if (IsEmpty())
             {
                 AddItem("flashlight", 1);
             }
         }
 
-        UpdateThirdPersonWeaponVisual(SelectedSlotIndex.Value);
+        if (IsOwner)
+        {
+            // Override any stale serialized prefab default so drop-target starts on Right Hand
+            SelectedSlotIndex.Value = RightHandSlotIndex;
+            ItemData initialRight = GetRightHandItem();
+            lastObservedRightHandItemId = initialRight != null ? initialRight.ItemId : string.Empty;
+        }
+
+        UpdateThirdPersonHandVisuals();
         RefreshFlashlightState();
     }
 
@@ -94,90 +111,128 @@ public class PlayerInventory : NetworkBehaviour
 
     private void OnSlotsListChanged(NetworkListEvent<InventorySlot> changeEvent)
     {
-        UpdateThirdPersonWeaponVisual(SelectedSlotIndex.Value);
+        UpdateThirdPersonHandVisuals();
+
+        if (IsServer && !IsHoldingFlashlight() && FlashlightActive.Value)
+        {
+            FlashlightActive.Value = false;
+        }
+
+        if (IsOwner)
+        {
+            ItemData currentRight = GetRightHandItem();
+            string currentRightId = currentRight != null ? currentRight.ItemId : string.Empty;
+            if (currentRightId != lastObservedRightHandItemId)
+            {
+                lastObservedRightHandItemId = currentRightId;
+
+                if (playerAttack == null)
+                {
+                    playerAttack = GetComponent<PlayerAttack>();
+                }
+                if (playerAttack != null)
+                {
+                    playerAttack.OnItemSwapped();
+                }
+
+                if (playerRangedCombat == null)
+                {
+                    playerRangedCombat = GetComponent<PlayerRangedCombat>();
+                }
+                if (playerRangedCombat != null)
+                {
+                    playerRangedCombat.OnRightHandItemChanged();
+                }
+            }
+        }
+
         RefreshFlashlightState();
     }
 
     private void OnSelectedSlotChanged(int previous, int current)
     {
-        UpdateThirdPersonWeaponVisual(current);
-        RefreshFlashlightState();
+        // SelectedSlotIndex only selects which hand [Q] drops; usable Right Hand remains unchanged.
     }
 
-    private void UpdateThirdPersonWeaponVisual(int slotIndex)
+    private void UpdateThirdPersonHandVisuals()
     {
         // Local owner uses FirstPersonViewmodel; never attach blocking third-person cubes into owner's body/camera
         if (IsOwner)
         {
-            if (currentThirdPersonVisual != null)
-            {
-                Destroy(currentThirdPersonVisual);
-                currentThirdPersonVisual = null;
-            }
+            DestroyVisual(ref currentThirdPersonRightVisual);
+            DestroyVisual(ref currentThirdPersonLeftVisual);
             thirdPersonFlashlightLensMat = null;
             return;
         }
 
-        if (thirdPersonHolder == null)
+        UpdateSingleThirdPersonHand(true, GetRightHandItem(), ref thirdPersonRightHolder, ref currentThirdPersonRightVisual);
+        UpdateSingleThirdPersonHand(false, GetLeftHandItem(), ref thirdPersonLeftHolder, ref currentThirdPersonLeftVisual);
+    }
+
+    private void DestroyVisual(ref GameObject visual)
+    {
+        if (visual != null)
         {
-            Transform handR = FindHandBone(transform);
-            if (handR != null)
-            {
-                GameObject holder = new GameObject("ThirdPersonWeaponHolder");
-                holder.transform.parent = handR;
-                holder.transform.localPosition = new Vector3(0.04f, 0.08f, 0.05f);
-                holder.transform.localRotation = Quaternion.Euler(70f, 0f, 0f);
-                thirdPersonHolder = holder.transform;
-            }
-            else
-            {
-                Transform camHolder = transform.Find("CameraHolder") ?? transform;
-                GameObject holder = new GameObject("ThirdPersonWeaponHolder");
-                holder.transform.SetParent(camHolder, false);
-                holder.transform.localPosition = camHolder == transform
-                    ? new Vector3(0.28f, 1.05f, 0.34f)
-                    : new Vector3(0.28f, -0.15f, 0.34f);
-                holder.transform.localRotation = Quaternion.identity;
-                thirdPersonHolder = holder.transform;
-            }
+            Destroy(visual);
+            visual = null;
+        }
+    }
+
+    private void UpdateSingleThirdPersonHand(bool isRightHand, ItemData item, ref Transform holderRef, ref GameObject visualRef)
+    {
+        if (holderRef == null)
+        {
+            holderRef = EnsureThirdPersonHandHolder(isRightHand);
         }
 
-        if (thirdPersonHolder == null)
+        if (holderRef == null)
         {
             return;
         }
 
-        if (currentThirdPersonVisual != null)
+        DestroyVisual(ref visualRef);
+        if (isRightHand)
         {
-            Destroy(currentThirdPersonVisual);
-            currentThirdPersonVisual = null;
+            thirdPersonFlashlightLensMat = null;
         }
-        thirdPersonFlashlightLensMat = null;
 
-        ItemData active = GetSelectedItem();
-        if (active == null)
+        if (item == null)
         {
             return;
         }
 
-        currentThirdPersonVisual = new GameObject($"TP_{active.ItemId}");
-        currentThirdPersonVisual.transform.parent = thirdPersonHolder;
-        currentThirdPersonVisual.transform.localPosition = Vector3.zero;
-        currentThirdPersonVisual.transform.localRotation = Quaternion.identity;
+        string sidePrefix = isRightHand ? "TP_R" : "TP_L";
+        visualRef = new GameObject($"{sidePrefix}_{item.ItemId}");
+        visualRef.transform.parent = holderRef;
+        visualRef.transform.localPosition = Vector3.zero;
+        visualRef.transform.localRotation = Quaternion.identity;
 
-        if (active.ItemId == "flashlight")
+        if (item.ItemId == "flashlight")
         {
-            BuildThirdPersonFlashlightVisual(currentThirdPersonVisual.transform);
+            BuildThirdPersonFlashlightVisual(visualRef.transform, isRightHand);
             return;
         }
 
-        // Create compact third-person item mesh
+        // Create compact third-person item mesh with shape matched to item type
         GameObject prop = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        prop.transform.parent = currentThirdPersonVisual.transform;
+        prop.transform.parent = visualRef.transform;
         prop.transform.localPosition = new Vector3(0f, 0f, 0.12f);
-        prop.transform.localScale = active.Type == ItemType.RangedWeapon
-            ? new Vector3(0.06f, 0.10f, 0.32f)
-            : new Vector3(0.04f, 0.04f, 0.38f);
+        if (item.Type == ItemType.RangedWeapon)
+        {
+            prop.transform.localScale = new Vector3(0.06f, 0.10f, 0.32f);
+        }
+        else if (item.Type == ItemType.Consumable)
+        {
+            prop.transform.localScale = new Vector3(0.11f, 0.08f, 0.14f);
+        }
+        else if (item.Type == ItemType.Scrap)
+        {
+            prop.transform.localScale = new Vector3(0.09f, 0.09f, 0.15f);
+        }
+        else
+        {
+            prop.transform.localScale = new Vector3(0.04f, 0.04f, 0.38f);
+        }
         prop.transform.localRotation = Quaternion.identity;
 
         Collider col = prop.GetComponent<Collider>();
@@ -189,19 +244,44 @@ public class PlayerInventory : NetworkBehaviour
         Renderer rend = prop.GetComponent<Renderer>();
         if (rend != null)
         {
-            rend.material = MaterialHelper.CreateLitMaterial(rend, active.SlotColor);
+            rend.material = MaterialHelper.CreateLitMaterial(rend, item.SlotColor);
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
     }
 
-    private void BuildThirdPersonFlashlightVisual(Transform parent)
+    private Transform EnsureThirdPersonHandHolder(bool isRightHand)
+    {
+        string holderName = isRightHand ? "ThirdPersonRightHandHolder" : "ThirdPersonLeftHandHolder";
+        float sideSign = isRightHand ? 1f : -1f;
+
+        Transform handBone = FindHandBone(transform, isRightHand);
+        if (handBone != null)
+        {
+            GameObject holder = new GameObject(holderName);
+            holder.transform.parent = handBone;
+            holder.transform.localPosition = new Vector3(0.04f * sideSign, 0.08f, 0.05f);
+            holder.transform.localRotation = Quaternion.Euler(70f, 0f, 0f);
+            return holder.transform;
+        }
+
+        Transform camHolder = transform.Find("CameraHolder") ?? transform;
+        GameObject fallbackHolder = new GameObject(holderName);
+        fallbackHolder.transform.SetParent(camHolder, false);
+        fallbackHolder.transform.localPosition = camHolder == transform
+            ? new Vector3(0.28f * sideSign, 1.05f, 0.34f)
+            : new Vector3(0.28f * sideSign, -0.15f, 0.34f);
+        fallbackHolder.transform.localRotation = Quaternion.identity;
+        return fallbackHolder.transform;
+    }
+
+    private void BuildThirdPersonFlashlightVisual(Transform parent, bool isRightHand)
     {
         CreateThirdPersonPart(parent, "TP_Handle", new Vector3(0f, 0f, 0.08f), new Vector3(0.05f, 0.05f, 0.22f), new Color(0.18f, 0.20f, 0.22f));
         CreateThirdPersonPart(parent, "TP_Bezel", new Vector3(0f, 0f, 0.20f), new Vector3(0.085f, 0.085f, 0.07f), new Color(0.95f, 0.85f, 0.20f));
 
         GameObject lens = CreateThirdPersonPart(parent, "TP_Lens", new Vector3(0f, 0f, 0.238f), new Vector3(0.068f, 0.068f, 0.01f), new Color(0.35f, 0.35f, 0.32f));
         Renderer lensRend = lens.GetComponent<Renderer>();
-        if (lensRend != null)
+        if (lensRend != null && isRightHand)
         {
             thirdPersonFlashlightLensMat = lensRend.material;
             UpdateThirdPersonLensEmission(IsFlashlightShining);
@@ -256,18 +336,29 @@ public class PlayerInventory : NetworkBehaviour
         }
     }
 
-    private Transform FindHandBone(Transform current)
+    private Transform FindHandBone(Transform current, bool isRightHand)
     {
         string lower = current.name.ToLowerInvariant();
-        if (lower == "hand.r" || lower == "wrist.r" || lower == "righthand" ||
-            lower == "hand_r" || lower == "r_hand" || lower.EndsWith(":righthand") || lower.EndsWith("_righthand"))
+        if (isRightHand)
         {
-            return current;
+            if (lower == "hand.r" || lower == "wrist.r" || lower == "righthand" ||
+                lower == "hand_r" || lower == "r_hand" || lower.EndsWith(":righthand") || lower.EndsWith("_righthand"))
+            {
+                return current;
+            }
+        }
+        else
+        {
+            if (lower == "hand.l" || lower == "wrist.l" || lower == "lefthand" ||
+                lower == "hand_l" || lower == "l_hand" || lower.EndsWith(":lefthand") || lower.EndsWith("_lefthand"))
+            {
+                return current;
+            }
         }
 
         for (int i = 0; i < current.childCount; i++)
         {
-            Transform found = FindHandBone(current.GetChild(i));
+            Transform found = FindHandBone(current.GetChild(i), isRightHand);
             if (found != null)
             {
                 return found;
@@ -317,40 +408,30 @@ public class PlayerInventory : NetworkBehaviour
             return;
         }
 
-        // Cannot switch weapons or drop item while committed to an active attack swing
-        if (playerAttack != null && !playerAttack.CanSwapItem())
-        {
-            return;
-        }
-
+        // [1] targets Left Hand for [Q] Drop, [2] targets Right Hand for [Q] Drop.
+        // Right Hand ALWAYS remains the active usable hand.
         if (Keyboard.current.digit1Key.wasPressedThisFrame)
         {
-            SelectSlot(0);
+            SelectSlot(LeftHandSlotIndex);
         }
         else if (Keyboard.current.digit2Key.wasPressedThisFrame)
         {
-            SelectSlot(1);
-        }
-        else if (Keyboard.current.digit3Key.wasPressedThisFrame)
-        {
-            SelectSlot(2);
-        }
-        else if (Keyboard.current.digit4Key.wasPressedThisFrame)
-        {
-            SelectSlot(3);
-        }
-        else if (Keyboard.current.digit5Key.wasPressedThisFrame)
-        {
-            SelectSlot(4);
+            SelectSlot(RightHandSlotIndex);
         }
 
-        // Drop current item key [Q]
+        // [Tab] swaps items between Left Hand and Right Hand
+        if (Keyboard.current.tabKey.wasPressedThisFrame)
+        {
+            SwapHands();
+        }
+
+        // Drop targeted hand item key [Q]
         if (Keyboard.current.qKey.wasPressedThisFrame)
         {
-            DropSelectedItemServerRpc();
+            DropSlotServerRpc(SelectedSlotIndex.Value);
         }
 
-        // Toggle Tactical Flashlight key [F]
+        // Toggle Tactical Flashlight key [F] (Right Hand only)
         if (Keyboard.current.fKey.wasPressedThisFrame)
         {
             ToggleFlashlight();
@@ -366,44 +447,72 @@ public class PlayerInventory : NetworkBehaviour
                 return;
             }
 
-            if (playerAttack == null)
-            {
-                playerAttack = GetComponent<PlayerAttack>();
-            }
-
-            // Cannot swap while mid-swing!
-            if (playerAttack != null && !playerAttack.CanSwapItem())
-            {
-                return;
-            }
-
             SelectedSlotIndex.Value = index;
-
-            // Enforce weapon swap equip delay and preserve cooldown to prevent hot-swap exploit
-            if (playerAttack != null)
-            {
-                playerAttack.OnItemSwapped();
-            }
-
-            // Immediately extinguish flashlight when swapping away from the flashlight slot
-            if (!IsHoldingFlashlight())
-            {
-                ApplyFlashlightVisuals(false);
-                if (FlashlightActive.Value)
-                {
-                    SetFlashlightActiveServerRpc(false, index);
-                }
-            }
         }
     }
 
     /// <summary>
-    /// Gets the ItemData for the currently selected hotbar slot.
-    /// Returns null if the slot is empty.
+    /// Swaps the items held in Left Hand and Right Hand.
+    /// Automatically turns off the Right Hand flashlight and cancels active reloads.
     /// </summary>
-    public ItemData GetSelectedItem()
+    public void SwapHands()
     {
-        int index = SelectedSlotIndex.Value;
+        if (!IsOwner)
+        {
+            return;
+        }
+
+        if (playerController != null && !playerController.CanControl)
+        {
+            return;
+        }
+
+        if (playerAttack == null)
+        {
+            playerAttack = GetComponent<PlayerAttack>();
+        }
+        if (playerAttack != null && !playerAttack.CanSwapItem())
+        {
+            return;
+        }
+
+        if (playerRangedCombat == null)
+        {
+            playerRangedCombat = GetComponent<PlayerRangedCombat>();
+        }
+        if (playerRangedCombat != null)
+        {
+            playerRangedCombat.OnRightHandItemChanged();
+        }
+
+        ApplyFlashlightVisuals(false);
+        SwapHandsServerRpc();
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void SwapHandsServerRpc()
+    {
+        if (!IsServer || Slots == null || Slots.Count < HotbarSlotCount)
+        {
+            return;
+        }
+
+        InventorySlot left = Slots[LeftHandSlotIndex];
+        InventorySlot right = Slots[RightHandSlotIndex];
+        Slots[LeftHandSlotIndex] = right;
+        Slots[RightHandSlotIndex] = left;
+
+        if (FlashlightActive.Value)
+        {
+            FlashlightActive.Value = false;
+        }
+    }
+
+    /// <summary>
+    /// Gets the ItemData stored at a specific hand slot index, or null if empty.
+    /// </summary>
+    public ItemData GetSlotItem(int index)
+    {
         if (Slots != null && index >= 0 && index < Slots.Count)
         {
             InventorySlot slot = Slots[index];
@@ -412,7 +521,32 @@ public class PlayerInventory : NetworkBehaviour
                 return ItemRegistry.GetItem(slot.itemId.ToString());
             }
         }
-        return null; // Empty slot
+        return null;
+    }
+
+    /// <summary>
+    /// Gets the ItemData held in the usable Right Hand, or null if empty.
+    /// </summary>
+    public ItemData GetRightHandItem()
+    {
+        return GetSlotItem(RightHandSlotIndex);
+    }
+
+    /// <summary>
+    /// Gets the ItemData held in the offhand Left Hand (hold only), or null if empty.
+    /// </summary>
+    public ItemData GetLeftHandItem()
+    {
+        return GetSlotItem(LeftHandSlotIndex);
+    }
+
+    /// <summary>
+    /// Gets the active usable item (Right Hand only).
+    /// Left Hand items can only be held until swapped into the Right Hand.
+    /// </summary>
+    public ItemData GetSelectedItem()
+    {
+        return GetRightHandItem();
     }
 
     /// <summary>
@@ -425,6 +559,22 @@ public class PlayerInventory : NetworkBehaviour
             return Slots[index];
         }
         return default;
+    }
+
+    /// <summary>
+    /// Gets the slot data held in the Right Hand.
+    /// </summary>
+    public InventorySlot GetRightHandSlot()
+    {
+        return GetSlot(RightHandSlotIndex);
+    }
+
+    /// <summary>
+    /// Gets the slot data held in the Left Hand.
+    /// </summary>
+    public InventorySlot GetLeftHandSlot()
+    {
+        return GetSlot(LeftHandSlotIndex);
     }
 
     /// <summary>
@@ -508,44 +658,23 @@ public class PlayerInventory : NetworkBehaviour
     }
 
     /// <summary>
-    /// Checks whether the inventory has capacity for the specified item and count.
+    /// Checks whether the inventory has enough free hands for the specified non-stacking item count.
     /// Can be queried client-side or server-side.
     /// </summary>
     public bool CanAddItem(string itemId, int count = 1)
     {
-        if (string.IsNullOrEmpty(itemId) || count <= 0)
+        if (string.IsNullOrEmpty(itemId) || count <= 0 || Slots == null)
         {
             return false;
         }
 
-        ItemData data = ItemRegistry.GetItem(itemId);
-        int maxStack = data != null ? data.MaxStack : 1;
-
-        int remaining = count;
-
-        // 1. Check existing slots with same item
+        int freeHands = 0;
         for (int i = 0; i < Slots.Count; i++)
         {
-            InventorySlot slot = Slots[i];
-            if (!slot.IsEmpty && slot.itemId.ToString() == itemId && slot.count < maxStack)
+            if (Slots[i].IsEmpty)
             {
-                int space = maxStack - slot.count;
-                remaining -= space;
-                if (remaining <= 0)
-                {
-                    return true;
-                }
-            }
-        }
-
-        // 2. Check empty slots
-        for (int i = 0; i < Slots.Count; i++)
-        {
-            InventorySlot slot = Slots[i];
-            if (slot.IsEmpty)
-            {
-                remaining -= maxStack;
-                if (remaining <= 0)
+                freeHands++;
+                if (freeHands >= count)
                 {
                     return true;
                 }
@@ -556,47 +685,30 @@ public class PlayerInventory : NetworkBehaviour
     }
 
     /// <summary>
-    /// Server-authoritative: Adds an item into the hotbar.
-    /// Returns true if successfully added, false if inventory full.
+    /// Server-authoritative: Adds non-stacking items into empty hands (Right Hand preferred first, else Left Hand).
+    /// Returns true if all requested items fit, false otherwise.
     /// </summary>
     public bool AddItem(string itemId, int count = 1)
     {
-        if (!IsServer || string.IsNullOrEmpty(itemId) || count <= 0)
+        if (!IsServer || string.IsNullOrEmpty(itemId) || count <= 0 || !CanAddItem(itemId, count))
         {
             return false;
         }
 
-        ItemData data = ItemRegistry.GetItem(itemId);
-        int maxStack = data != null ? data.MaxStack : 1;
+        int[] slotOrder = { RightHandSlotIndex, LeftHandSlotIndex };
 
-        // 1. Try stacking into existing non-full slot with same ID
-        for (int i = 0; i < Slots.Count; i++)
+        for (int orderIdx = 0; orderIdx < slotOrder.Length; orderIdx++)
         {
-            InventorySlot slot = Slots[i];
-            if (!slot.IsEmpty && slot.itemId.ToString() == itemId && slot.count < maxStack)
+            int i = slotOrder[orderIdx];
+            if (i >= Slots.Count)
             {
-                int space = maxStack - slot.count;
-                int toAdd = Mathf.Min(space, count);
-                slot.count += toAdd;
-                Slots[i] = slot;
-                count -= toAdd;
-
-                if (count <= 0)
-                {
-                    return true;
-                }
+                continue;
             }
-        }
 
-        // 2. Put remainder into first empty slot
-        for (int i = 0; i < Slots.Count; i++)
-        {
-            InventorySlot slot = Slots[i];
-            if (slot.IsEmpty)
+            if (Slots[i].IsEmpty)
             {
-                int toAdd = Mathf.Min(maxStack, count);
-                Slots[i] = new InventorySlot(itemId, toAdd);
-                count -= toAdd;
+                Slots[i] = new InventorySlot(itemId, 1);
+                count--;
 
                 if (count <= 0)
                 {
@@ -617,8 +729,18 @@ public class PlayerInventory : NetworkBehaviour
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
     public void DropSelectedItemServerRpc()
     {
-        int index = SelectedSlotIndex.Value;
-        if (index < 0 || index >= Slots.Count)
+        DropSlotInternal(SelectedSlotIndex.Value);
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void DropSlotServerRpc(int slotIndex)
+    {
+        DropSlotInternal(slotIndex);
+    }
+
+    private void DropSlotInternal(int index)
+    {
+        if (!IsServer || Slots == null || index < 0 || index >= Slots.Count)
         {
             return;
         }
@@ -642,12 +764,12 @@ public class PlayerInventory : NetworkBehaviour
     }
 
     /// <summary>
-    /// Returns true if the currently selected hotbar slot holds the flashlight.
+    /// Returns true if the usable Right Hand holds the flashlight.
     /// </summary>
     public bool IsHoldingFlashlight()
     {
-        ItemData selected = GetSelectedItem();
-        return selected != null && selected.ItemId == "flashlight";
+        ItemData rightHand = GetRightHandItem();
+        return rightHand != null && rightHand.ItemId == "flashlight";
     }
 
     /// <summary>
@@ -712,7 +834,7 @@ public class PlayerInventory : NetworkBehaviour
     }
 
     /// <summary>
-    /// Toggles the tactical flashlight beam mounted to the player's camera.
+    /// Toggles the tactical flashlight beam mounted to the player's camera (Right Hand only).
     /// Synchronized across all clients via NetworkVariable.
     /// </summary>
     public void ToggleFlashlight()
@@ -725,13 +847,13 @@ public class PlayerInventory : NetworkBehaviour
         bool currentlyLit = flashlightLight != null ? flashlightLight.enabled : FlashlightActive.Value;
         bool nextState = !currentlyLit;
         ApplyFlashlightVisuals(nextState);
-        SetFlashlightActiveServerRpc(nextState, SelectedSlotIndex.Value);
+        SetFlashlightActiveServerRpc(nextState, RightHandSlotIndex);
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
     private void SetFlashlightActiveServerRpc(bool desiredState, int slotIndex)
     {
-        if (!desiredState || Slots == null || slotIndex < 0 || slotIndex >= Slots.Count)
+        if (!desiredState || Slots == null || slotIndex != RightHandSlotIndex || slotIndex >= Slots.Count)
         {
             FlashlightActive.Value = false;
             return;
@@ -1019,12 +1141,12 @@ public class PlayerInventory : NetworkBehaviour
     }
 
     /// <summary>
-    /// Uses the currently equipped item (e.g. consuming a medkit or toggling a flashlight).
+    /// Uses the currently equipped item in the Right Hand (e.g. consuming a medkit or toggling a flashlight).
     /// Returns true if an action was executed.
     /// </summary>
     public bool UseSelectedItem()
     {
-        ItemData item = GetSelectedItem();
+        ItemData item = GetRightHandItem();
         if (item == null)
         {
             return false;
@@ -1038,7 +1160,7 @@ public class PlayerInventory : NetworkBehaviour
                 return false;
             }
 
-            UseConsumableServerRpc(SelectedSlotIndex.Value);
+            UseConsumableServerRpc(RightHandSlotIndex);
             return true;
         }
         else if (item.ItemId == "flashlight")
@@ -1053,7 +1175,7 @@ public class PlayerInventory : NetworkBehaviour
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
     public void UseConsumableServerRpc(int slotIndex)
     {
-        if (!IsServer || Slots == null || slotIndex < 0 || slotIndex >= Slots.Count)
+        if (!IsServer || Slots == null || slotIndex != RightHandSlotIndex || slotIndex >= Slots.Count)
         {
             return;
         }
@@ -1116,7 +1238,7 @@ public class PlayerInventory : NetworkBehaviour
 
         if (!HasFreeSlot())
         {
-            BuyFeedbackClientRpc("Inventory full! Drop an item [Q] first.", false);
+            BuyFeedbackClientRpc("Both hands full! Drop an item [Q] first.", false);
             return;
         }
 
@@ -1239,6 +1361,10 @@ public class PlayerInventory : NetworkBehaviour
         }
 
         Slots[slotIndex] = default;
+        if (!IsHoldingFlashlight() && FlashlightActive.Value)
+        {
+            FlashlightActive.Value = false;
+        }
         if (GameManager.Instance != null && GameManager.Instance.IsSpawned)
         {
             GameManager.Instance.AddCrewCredits(payout, countsTowardsQuota: true);

@@ -159,7 +159,8 @@ public class PlayerAttack : NetworkBehaviour
 
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && useCooldownTimer <= 0f)
         {
-            ItemData equipped = inventory != null ? inventory.GetSelectedItem() : null;
+            // Only the Right Hand item can be used; Left Hand only holds items.
+            ItemData equipped = inventory != null ? inventory.GetRightHandItem() : null;
             if (equipped == null)
             {
                 return;
@@ -188,7 +189,7 @@ public class PlayerAttack : NetworkBehaviour
     }
 
     /// <summary>
-    /// Checks whether the player is permitted to swap hotbar items.
+    /// Checks whether the player is permitted to swap hand items.
     /// </summary>
     public bool CanSwapItem()
     {
@@ -196,7 +197,7 @@ public class PlayerAttack : NetworkBehaviour
     }
 
     /// <summary>
-    /// Called when the player selects a new hotbar item.
+    /// Called when the Right Hand item changes or swaps.
     /// </summary>
     public void OnItemSwapped()
     {

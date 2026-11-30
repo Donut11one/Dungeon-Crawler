@@ -308,16 +308,22 @@ public class EnemyHealth : NetworkBehaviour, IDamageable
         for (int i = 0; i < drops.Count; i++)
         {
             LootDropResult drop = drops[i];
-            if (string.IsNullOrEmpty(drop.ItemId))
+            if (string.IsNullOrEmpty(drop.ItemId) || drop.Count <= 0)
             {
                 continue;
             }
 
-            Vector2 circle = Random.insideUnitCircle.normalized * Random.Range(0.5f, 1.3f);
-            Vector3 spawnPos = origin + new Vector3(circle.x, 0.2f, circle.y);
-            Vector3 scatterVelocity = new Vector3(circle.x, 2.4f, circle.y).normalized * dropScatterForce;
+            // Spawn one world pickup per item since items do not stack in hand slots
+            for (int c = 0; c < drop.Count; c++)
+            {
+                Vector2 rand = Random.insideUnitCircle;
+                Vector2 dir2D = rand.sqrMagnitude > 0.001f ? rand.normalized : Vector2.right;
+                Vector2 circle = dir2D * Random.Range(0.5f, 1.3f);
+                Vector3 spawnPos = origin + new Vector3(circle.x, 0.2f, circle.y);
+                Vector3 scatterVelocity = new Vector3(circle.x, 2.4f, circle.y).normalized * dropScatterForce;
 
-            WorldItemPickup.SpawnPickup(drop.ItemId, drop.Count, spawnPos, scatterVelocity);
+                WorldItemPickup.SpawnPickup(drop.ItemId, 1, spawnPos, scatterVelocity);
+            }
         }
 
         Debug.Log($"[EnemyHealth] {DisplayName} ({enemyType}) dropped {drops.Count} salvage parts via LootTables.json.");

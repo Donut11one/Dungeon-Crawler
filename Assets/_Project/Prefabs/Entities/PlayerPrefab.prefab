@@ -590,15 +590,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerAttack
   ShowTopMostFoldoutHeaderGroup: 1
-  fistDamage: 15
-  fistCooldown: 0.38
-  fistWindup: 0.18
-  fistRange: 2.2
-  fistKnockback: 6
-  hitSphereRadius: 0.35
-  attackMask:
-    serializedVersion: 2
-    m_Bits: 4294967295
   readyColor: {r: 0.28, g: 0.32, b: 0.36, a: 1}
   attackColor: {r: 1, g: 0.25, b: 0.1, a: 1}
   cooldownColor: {r: 0.2, g: 0.6, b: 0.95, a: 1}

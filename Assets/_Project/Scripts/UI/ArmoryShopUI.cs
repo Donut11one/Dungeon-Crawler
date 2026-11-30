@@ -570,7 +570,7 @@ public class ArmoryShopUI : MonoBehaviour
                                "• Relic Circuitry ($150) — Shadow Prowlers & Tech Constructs\n" +
                                "• Anomalous Sensor ($75) — Stalkers & Security Drones\n" +
                                "• Salvaged Plating ($40) — Hive Swarmers & Mutants\n\n" +
-                               "Extract alive with scrap in your hotbar to sell here and buy firearms!";
+                               "Extract alive with scrap in your hands to sell here and buy firearms!";
             GUI.Label(new Rect(scrollRect.x + 20f, scrollRect.y + 60f, scrollRect.width - 40f, 160f), guideText, guideStyle);
             return;
         }
@@ -625,7 +625,8 @@ public class ArmoryShopUI : MonoBehaviour
 
             // Item Name & Count
             string stackTag = slot.count > 1 ? $"  x{slot.count}" : "";
-            GUI.Label(new Rect(50f, itemY + 4f, 260f, 20f), $"{item.DisplayName}{stackTag}  [Slot {slotIdx + 1}]", itemNameStyle);
+            string handLabel = slotIdx == PlayerInventory.RightHandSlotIndex ? "Right Hand" : "Left Hand";
+            GUI.Label(new Rect(50f, itemY + 4f, 260f, 20f), $"{item.DisplayName}{stackTag}  [{handLabel}]", itemNameStyle);
 
             // Value calculation
             int payout;

@@ -5,7 +5,7 @@
       "displayName": "Monster Core",
       "description": "Glowing bio-mechanical core salvaged from an abnormality. Highly valuable to research.",
       "value": 100,
-      "maxStack": 10,
+      "maxStack": 1,
       "slotColorHex": "#E633D9"
     },
     {
@@ -13,7 +13,7 @@
       "displayName": "Relic Circuitry",
       "description": "Intact golden circuit board salvaged from pre-collapse facility machinery.",
       "value": 150,
-      "maxStack": 10,
+      "maxStack": 1,
       "slotColorHex": "#FFD700"
     },
     {
@@ -21,7 +21,7 @@
       "displayName": "Anomalous Sensor",
       "description": "Pulsing optic array harvested from containment security drones.",
       "value": 75,
-      "maxStack": 10,
+      "maxStack": 1,
       "slotColorHex": "#33E699"
     },
     {
@@ -29,7 +29,7 @@
       "displayName": "Salvaged Plating",
       "description": "Reinforced hull scrap retrieved from damaged blast doors.",
       "value": 40,
-      "maxStack": 10,
+      "maxStack": 1,
       "slotColorHex": "#A8B2C1"
     }
   ]

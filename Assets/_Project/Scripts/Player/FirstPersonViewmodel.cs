@@ -11,13 +11,17 @@ public class FirstPersonViewmodel : NetworkBehaviour
 {
     [Header("Viewmodel Positioning")]
     [SerializeField] private Vector3 defaultOffset = new Vector3(0.28f, -0.24f, 0.48f);
+    [SerializeField] private Vector3 leftDefaultOffset = new Vector3(-0.28f, -0.25f, 0.46f);
     [SerializeField] private float bobFrequency = 10.5f;
     [SerializeField] private float bobHorizontalAmplitude = 0.014f;
     [SerializeField] private float bobVerticalAmplitude = 0.011f;
 
     private Transform viewmodelRoot;
+    private Transform leftViewmodelRoot;
     private GameObject currentModel;
+    private GameObject leftCurrentModel;
     private string currentItemId = string.Empty;
+    private string leftCurrentItemId = string.Empty;
     private PlayerInventory inventory;
     private Camera playerCam;
     private Rigidbody rb;
@@ -59,31 +63,42 @@ public class FirstPersonViewmodel : NetworkBehaviour
             return;
         }
 
-        // Create or find dedicated viewmodel holder under the camera
-        Transform existing = playerCam.transform.Find("ViewmodelRoot");
-        if (existing != null)
+        viewmodelRoot = EnsureHandRoot("ViewmodelRoot", defaultOffset);
+        leftViewmodelRoot = EnsureHandRoot("LeftViewmodelRoot", leftDefaultOffset);
+
+        // Setup muzzle flash light on the Right Hand root only
+        Transform existingFlash = viewmodelRoot.Find("MuzzleFlashLight");
+        if (existingFlash != null)
         {
-            viewmodelRoot = existing;
+            muzzleFlashLight = existingFlash.GetComponent<Light>();
         }
         else
         {
-            GameObject rootGo = new GameObject("ViewmodelRoot");
-            rootGo.transform.parent = playerCam.transform;
-            rootGo.transform.localPosition = defaultOffset;
-            rootGo.transform.localRotation = Quaternion.identity;
-            viewmodelRoot = rootGo.transform;
+            GameObject flashGo = new GameObject("MuzzleFlashLight");
+            flashGo.transform.parent = viewmodelRoot;
+            flashGo.transform.localPosition = new Vector3(0f, 0.05f, 0.5f);
+            muzzleFlashLight = flashGo.AddComponent<Light>();
+            muzzleFlashLight.type = LightType.Point;
+            muzzleFlashLight.range = 8.5f;
+            muzzleFlashLight.intensity = 3.2f;
+            muzzleFlashLight.color = new Color(1f, 0.85f, 0.4f);
+            muzzleFlashLight.enabled = false;
+        }
+    }
+
+    private Transform EnsureHandRoot(string rootName, Vector3 offset)
+    {
+        Transform existing = playerCam.transform.Find(rootName);
+        if (existing != null)
+        {
+            return existing;
         }
 
-        // Setup muzzle flash light
-        GameObject flashGo = new GameObject("MuzzleFlashLight");
-        flashGo.transform.parent = viewmodelRoot;
-        flashGo.transform.localPosition = new Vector3(0f, 0.05f, 0.5f);
-        muzzleFlashLight = flashGo.AddComponent<Light>();
-        muzzleFlashLight.type = LightType.Point;
-        muzzleFlashLight.range = 8.5f;
-        muzzleFlashLight.intensity = 3.2f;
-        muzzleFlashLight.color = new Color(1f, 0.85f, 0.4f);
-        muzzleFlashLight.enabled = false;
+        GameObject rootGo = new GameObject(rootName);
+        rootGo.transform.parent = playerCam.transform;
+        rootGo.transform.localPosition = offset;
+        rootGo.transform.localRotation = Quaternion.identity;
+        return rootGo.transform;
     }
 
     private void Update()
@@ -93,7 +108,7 @@ public class FirstPersonViewmodel : NetworkBehaviour
             return;
         }
 
-        if (viewmodelRoot == null)
+        if (viewmodelRoot == null || leftViewmodelRoot == null)
         {
             SetupViewmodelRoot();
             if (viewmodelRoot == null)
@@ -143,7 +158,7 @@ public class FirstPersonViewmodel : NetworkBehaviour
         // 3. Reload tilt interpolation
         Quaternion reloadRot = Quaternion.identity;
         Vector3 reloadPos = Vector3.zero;
-        if (reloadTimer > 0f)
+        if (reloadTimer > 0f && reloadDuration > 0f)
         {
             reloadTimer -= Time.deltaTime;
             float reloadPct = 1f - Mathf.Clamp01(reloadTimer / reloadDuration);
@@ -152,9 +167,16 @@ public class FirstPersonViewmodel : NetworkBehaviour
             reloadPos = new Vector3(0f, -dip * 0.14f, -dip * 0.08f);
         }
 
-        // 4. Apply combined transform
+        // 4. Apply combined transform to Right Hand (active) & Left Hand (hold only)
         viewmodelRoot.localPosition = defaultOffset + targetBob + recoilPosOffset + reloadPos;
         viewmodelRoot.localRotation = recoilRotOffset * reloadRot;
+
+        if (leftViewmodelRoot != null)
+        {
+            Vector3 leftBob = new Vector3(-targetBob.x * 0.85f, targetBob.y * 0.85f, 0f);
+            leftViewmodelRoot.localPosition = leftDefaultOffset + leftBob;
+            leftViewmodelRoot.localRotation = Quaternion.Euler(0f, 3f, 0f);
+        }
     }
 
     private void CheckEquippedItemChange()
@@ -164,54 +186,71 @@ public class FirstPersonViewmodel : NetworkBehaviour
             return;
         }
 
-        ItemData active = inventory.GetSelectedItem();
-        string activeId = active != null ? active.ItemId : string.Empty;
-
-        if (activeId != currentItemId)
-        {
-            currentItemId = activeId;
-            BuildViewModel(active);
-        }
+        RefreshHandViewModel(viewmodelRoot, inventory.GetRightHandItem(), true, ref currentModel, ref currentItemId);
+        RefreshHandViewModel(leftViewmodelRoot, inventory.GetLeftHandItem(), false, ref leftCurrentModel, ref leftCurrentItemId);
     }
 
-    private void BuildViewModel(ItemData item)
+    private void RefreshHandViewModel(Transform root, ItemData item, bool isRightHand, ref GameObject modelObj, ref string cachedItemId)
     {
-        if (currentModel != null)
+        if (root == null)
         {
-            Destroy(currentModel);
-            currentModel = null;
+            return;
         }
 
-        flashlightTip = null;
-        flashlightLensMat = null;
-        lastFlashlightGlowState = false;
+        string activeId = item != null ? item.ItemId : string.Empty;
+        if (activeId == cachedItemId)
+        {
+            return;
+        }
+
+        cachedItemId = activeId;
+        if (modelObj != null)
+        {
+            Destroy(modelObj);
+            modelObj = null;
+        }
+
+        if (isRightHand)
+        {
+            flashlightTip = null;
+            flashlightLensMat = null;
+            lastFlashlightGlowState = false;
+        }
 
         if (item == null)
         {
-            return; // Empty hands (no weapon model)
+            return;
         }
 
-        currentModel = new GameObject($"Viewmodel_{item.ItemId}");
-        currentModel.transform.parent = viewmodelRoot;
-        currentModel.transform.localPosition = Vector3.zero;
-        currentModel.transform.localRotation = Quaternion.identity;
+        string handPrefix = isRightHand ? "Right" : "Left";
+        modelObj = new GameObject($"Viewmodel_{handPrefix}_{item.ItemId}");
+        modelObj.transform.parent = root;
+        modelObj.transform.localPosition = Vector3.zero;
+        modelObj.transform.localRotation = Quaternion.identity;
 
         switch (item.ItemId)
         {
             case "nailgun":
-                BuildNailgunModel(currentModel.transform);
+                BuildNailgunModel(modelObj.transform);
                 break;
             case "shotgun":
-                BuildShotgunModel(currentModel.transform);
+                BuildShotgunModel(modelObj.transform);
                 break;
             case "medkit":
-                BuildMedkitModel(currentModel.transform);
+                BuildMedkitModel(modelObj.transform, isRightHand);
                 break;
             case "flashlight":
-                BuildFlashlightModel(currentModel.transform);
+                BuildFlashlightModel(modelObj.transform, isRightHand);
                 break;
             default:
-                BuildGenericToolModel(currentModel.transform, item.SlotColor);
+                if (item.Type == ItemType.Scrap)
+                {
+                    BuildScrapModel(modelObj.transform, item);
+                }
+                else
+                {
+                    BuildGenericToolModel(modelObj.transform, item.SlotColor);
+                }
                 break;
         }
     }
@@ -262,20 +301,21 @@ public class FirstPersonViewmodel : NetworkBehaviour
         CreatePart(parent, "Stock", new Vector3(0f, -0.07f, -0.12f), new Vector3(0.052f, 0.13f, 0.16f), woodGrip, Quaternion.Euler(22f, 0f, 0f));
     }
 
-    private void BuildMedkitModel(Transform parent)
+    private void BuildMedkitModel(Transform parent, bool isRightHand)
     {
         Color caseWhite = new Color(0.92f, 0.94f, 0.96f);
         Color crossGreen = new Color(0.20f, 0.85f, 0.35f);
+        Quaternion caseRot = Quaternion.Euler(15f, isRightHand ? -10f : 10f, 0f);
 
         // Case box
-        CreatePart(parent, "Case", new Vector3(0f, -0.04f, 0.18f), new Vector3(0.22f, 0.15f, 0.10f), caseWhite, Quaternion.Euler(15f, -10f, 0f));
+        CreatePart(parent, "Case", new Vector3(0f, -0.04f, 0.18f), new Vector3(0.22f, 0.15f, 0.10f), caseWhite, caseRot);
 
         // Green cross symbol
-        CreatePart(parent, "CrossH", new Vector3(0f, -0.04f, 0.232f), new Vector3(0.09f, 0.025f, 0.01f), crossGreen, Quaternion.Euler(15f, -10f, 0f));
-        CreatePart(parent, "CrossV", new Vector3(0f, -0.04f, 0.232f), new Vector3(0.025f, 0.09f, 0.01f), crossGreen, Quaternion.Euler(15f, -10f, 0f));
+        CreatePart(parent, "CrossH", new Vector3(0f, -0.04f, 0.232f), new Vector3(0.09f, 0.025f, 0.01f), crossGreen, caseRot);
+        CreatePart(parent, "CrossV", new Vector3(0f, -0.04f, 0.232f), new Vector3(0.025f, 0.09f, 0.01f), crossGreen, caseRot);
     }
 
-    private void BuildFlashlightModel(Transform parent)
+    private void BuildFlashlightModel(Transform parent, bool isRightHand)
     {
         Color torchBlack = new Color(0.20f, 0.22f, 0.25f);
         Color bezelYellow = new Color(0.95f, 0.85f, 0.20f);
@@ -287,21 +327,24 @@ public class FirstPersonViewmodel : NetworkBehaviour
         // Wide reflector head
         CreatePart(parent, "Bezel", new Vector3(0f, -0.025f, 0.24f), new Vector3(0.075f, 0.075f, 0.07f), bezelYellow);
 
-        // Front glowing lens face
+        // Front glowing lens face (only Right Hand flashlight emits beam/glow)
         GameObject lens = CreatePart(parent, "Lens", new Vector3(0f, -0.025f, 0.277f), new Vector3(0.056f, 0.056f, 0.008f), lensIdle);
-        Renderer lensRend = lens.GetComponent<Renderer>();
-        if (lensRend != null)
+        if (isRightHand)
         {
-            flashlightLensMat = lensRend.material;
-            ApplyLensEmission(inventory != null && inventory.IsFlashlightShining);
-        }
+            Renderer lensRend = lens.GetComponent<Renderer>();
+            if (lensRend != null)
+            {
+                flashlightLensMat = lensRend.material;
+                ApplyLensEmission(inventory != null && inventory.IsFlashlightShining);
+            }
 
-        // Exact front tip marker so the spotlight beam originates directly from the bezel lens
-        GameObject tipGo = new GameObject("FlashlightTip");
-        tipGo.transform.SetParent(parent, false);
-        tipGo.transform.localPosition = new Vector3(0f, -0.025f, 0.295f);
-        tipGo.transform.localRotation = Quaternion.identity;
-        flashlightTip = tipGo.transform;
+            // Exact front tip marker so the spotlight beam originates directly from the bezel lens
+            GameObject tipGo = new GameObject("FlashlightTip");
+            tipGo.transform.SetParent(parent, false);
+            tipGo.transform.localPosition = new Vector3(0f, -0.025f, 0.295f);
+            tipGo.transform.localRotation = Quaternion.identity;
+            flashlightTip = tipGo.transform;
+        }
     }
 
     private void UpdateFlashlightLensGlow()
@@ -356,6 +399,16 @@ public class FirstPersonViewmodel : NetworkBehaviour
         worldPos = Vector3.zero;
         worldRot = Quaternion.identity;
         return false;
+    }
+
+    private void BuildScrapModel(Transform parent, ItemData item)
+    {
+        Color casingDark = new Color(0.22f, 0.24f, 0.27f);
+        Quaternion tilt = Quaternion.Euler(12f, -15f, 8f);
+
+        CreatePart(parent, "ScrapBase", new Vector3(0f, -0.04f, 0.16f), new Vector3(0.14f, 0.08f, 0.14f), casingDark, tilt);
+        CreatePart(parent, "ScrapCore", new Vector3(0f, -0.01f, 0.17f), new Vector3(0.09f, 0.09f, 0.09f), item.SlotColor, tilt);
+        CreatePart(parent, "ScrapFin", new Vector3(0.05f, 0.02f, 0.14f), new Vector3(0.025f, 0.06f, 0.12f), new Color(0.55f, 0.58f, 0.62f), tilt);
     }
 
     private void BuildGenericToolModel(Transform parent, Color accent)
@@ -423,5 +476,10 @@ public class FirstPersonViewmodel : NetworkBehaviour
     {
         reloadDuration = duration;
         reloadTimer = duration;
+    }
+
+    public void CancelReloadAnimation()
+    {
+        reloadTimer = 0f;
     }
 }
