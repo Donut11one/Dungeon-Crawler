@@ -10,6 +10,7 @@ public struct InventorySlot : INetworkSerializable, System.IEquatable<InventoryS
 {
     public FixedString32Bytes itemId;
     public int count;
+    public int ammo;
 
     public bool IsEmpty
     {
@@ -19,30 +20,33 @@ public struct InventorySlot : INetworkSerializable, System.IEquatable<InventoryS
         }
     }
 
-    public InventorySlot(string id, int amount = 1)
+    public InventorySlot(string id, int amount = 1, int initialAmmo = 0)
     {
         itemId = new FixedString32Bytes(id ?? string.Empty);
         count = amount;
+        ammo = initialAmmo;
     }
 
     public void Clear()
     {
         itemId = default;
         count = 0;
+        ammo = 0;
     }
 
     public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
     {
         serializer.SerializeValue(ref itemId);
         serializer.SerializeValue(ref count);
+        serializer.SerializeValue(ref ammo);
     }
 
     public bool Equals(InventorySlot other)
     {
-        return itemId.Equals(other.itemId) && count == other.count;
+        return itemId.Equals(other.itemId) && count == other.count && ammo == other.ammo;
     }
 
-   public override bool Equals(object obj)
+    public override bool Equals(object obj)
     {
         if (obj is InventorySlot other)
         {
@@ -53,7 +57,7 @@ public struct InventorySlot : INetworkSerializable, System.IEquatable<InventoryS
 
     public override int GetHashCode()
     {
-        return System.HashCode.Combine(itemId, count);
+        return System.HashCode.Combine(itemId, count, ammo);
     }
 
     public override string ToString()
@@ -62,6 +66,6 @@ public struct InventorySlot : INetworkSerializable, System.IEquatable<InventoryS
         {
             return "[Empty]";
         }
-        return $"{itemId} x{count}";
+        return $"{itemId} x{count} (ammo:{ammo})";
     }
 }

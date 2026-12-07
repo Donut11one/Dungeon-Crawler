@@ -39,7 +39,12 @@ public class EnemyHealth : NetworkBehaviour, IDamageable
                     return data.displayName;
                 }
             }
-            return "Containment Abnormality";
+            EnemyData defaultEnemy = EnemyRegistry.GetDefaultEnemy();
+            if (defaultEnemy != null && !string.IsNullOrEmpty(defaultEnemy.displayName))
+            {
+                return defaultEnemy.displayName;
+            }
+            return "Flesh Brute";
         }
     }
 
@@ -249,6 +254,47 @@ public class EnemyHealth : NetworkBehaviour, IDamageable
         }
     }
 
+    /// <summary>
+    /// Server-side: Applies explosive blast damage and launches both living and dead enemies into ragdoll.
+    /// </summary>
+    public void ApplyExplosionDamage(int damage, Vector3 launchImpulse, Vector3 spinTorque, float ragdollDuration)
+    {
+        if (!IsServer)
+        {
+            return;
+        }
+        if (IsDead.Value)
+        {
+            if (ragdollController != null)
+            {
+                ragdollController.TriggerRagdoll(launchImpulse, despawnTimer, spinTorque);
+            }
+            return;
+        }
+
+        CurrentHealth.Value -= damage;
+
+        if (enemyAI != null)
+        {
+            enemyAI.AlertToAttacker(launchImpulse);
+            enemyAI.Stun(Mathf.Max(0.65f, ragdollDuration));
+        }
+
+        if (CurrentHealth.Value <= 0)
+        {
+            CurrentHealth.Value = 0;
+            HandleDeath(launchImpulse, spinTorque);
+        }
+        else if (ragdollController != null)
+        {
+            ragdollController.TriggerRagdoll(launchImpulse, ragdollDuration, spinTorque);
+        }
+        else
+        {
+            ApplyFlinchClientRpc(launchImpulse);
+        }
+    }
+
     [Rpc(SendTo.ClientsAndHost)]
     private void ApplyFlinchClientRpc(Vector3 flinch)
     {
@@ -274,14 +320,19 @@ public class EnemyHealth : NetworkBehaviour, IDamageable
 
     private void HandleDeath()
     {
+        Vector3 defaultForce = Vector3.up * 12f + Random.insideUnitSphere * 5f;
+        HandleDeath(defaultForce, Vector3.zero);
+    }
+
+    private void HandleDeath(Vector3 deathImpulse, Vector3 spinTorque)
+    {
         IsDead.Value = true;
         despawnTimer = deathDespawnDelay;
 
-        // Big death launch
+        // Launch ragdoll cleanly away from lethal blow or explosion
         if (ragdollController != null)
         {
-            Vector3 deathForce = Vector3.up * 12f + Random.insideUnitSphere * 5f;
-            ragdollController.TriggerRagdoll(deathForce, deathDespawnDelay);
+            ragdollController.TriggerRagdoll(deathImpulse, deathDespawnDelay, spinTorque);
         }
 
         // Spawn loot drops

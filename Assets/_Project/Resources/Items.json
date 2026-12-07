@@ -1,34 +1,39 @@
 {
   "items": [
     {
-      "itemId": "nailgun",
-      "displayName": "Pneumatic Nailgun",
-      "description": "Industrial heavy-duty rivet driver. Rapid-fires high-velocity steel spikes at medium range.",
+      "itemId": "rpg",
+      "displayName": "RPG Launcher",
+      "description": "Heavy single-shot shoulder-fired rocket launcher (1 rocket, no reload). Blasts nearby enemies and players into chaotic ragdolls.",
       "itemType": "RangedWeapon",
       "maxStack": 1,
-      "damage": 38,
-      "attackCooldown": 0.45,
-      "attackWindup": 0.05,
-      "attackRecovery": 0.20,
-      "attackRange": 30.0,
-      "knockbackForce": 8.0,
-      "buyPrice": 90,
-      "slotColorHex": "#F0A020"
+      "damage": 115,
+      "attackCooldown": 2.20,
+      "attackWindup": 0.08,
+      "attackRecovery": 0.85,
+      "attackRange": 45.0,
+      "knockbackForce": 24.0,
+      "isExplosive": true,
+      "explosionRadius": 6.5,
+      "explosionRagdollForce": 24.0,
+      "explosionUpwardLift": 11.0,
+      "explosionRagdollDuration": 3.2,
+      "buyPrice": 180,
+      "slotColorHex": "#FF551A"
     },
     {
-      "itemId": "shotgun",
-      "displayName": "Breaching Shotgun",
-      "description": "Devastating short-range security shotgun. Fires heavy buckshot spreads with massive ragdoll knockback.",
-      "itemType": "RangedWeapon",
+      "itemId": "rpg_rocket",
+      "displayName": "RPG Rocket",
+      "description": "High-explosive rocket warhead found in the facility. Hold in one hand and an expended RPG Launcher in the other, then press [R] or Left-Click to reload.",
+      "itemType": "Ammo",
       "maxStack": 1,
-      "damage": 15,
-      "attackCooldown": 1.40,
+      "damage": 0,
+      "attackCooldown": 1.05,
       "attackWindup": 0.10,
-      "attackRecovery": 0.70,
-      "attackRange": 16.0,
-      "knockbackForce": 18.0,
-      "buyPrice": 120,
-      "slotColorHex": "#E63333"
+      "attackRecovery": 0.25,
+      "attackRange": 1.5,
+      "knockbackForce": 0.0,
+      "buyPrice": 40,
+      "slotColorHex": "#FF9933"
     },
     {
       "itemId": "medkit",
@@ -48,7 +53,7 @@
     {
       "itemId": "flashlight",
       "displayName": "Tactical Flashlight",
-      "description": "Heavy-duty tactical torch. Left-click or [F] to illuminate subterranean darkness.",
+      "description": "Heavy-duty tactical torch. Left-click to illuminate subterranean darkness.",
       "itemType": "Tool",
       "maxStack": 1,
       "damage": 0,
@@ -59,6 +64,26 @@
       "knockbackForce": 0.0,
       "buyPrice": 15,
       "slotColorHex": "#F5E642"
+    },
+    {
+      "itemId": "landmine",
+      "displayName": "Land Mine",
+      "description": "Placeable proximity mine (120 DMG, 5.8m AOE). Left-click to arm & plant; explodes when any player or monster steps near it.",
+      "itemType": "Tool",
+      "maxStack": 1,
+      "damage": 120,
+      "attackCooldown": 0.60,
+      "attackWindup": 0.05,
+      "attackRecovery": 0.25,
+      "attackRange": 3.5,
+      "knockbackForce": 22.0,
+      "isExplosive": true,
+      "explosionRadius": 5.8,
+      "explosionRagdollForce": 22.0,
+      "explosionUpwardLift": 10.5,
+      "explosionRagdollDuration": 3.2,
+      "buyPrice": 55,
+      "slotColorHex": "#D93829"
     }
   ]
 }

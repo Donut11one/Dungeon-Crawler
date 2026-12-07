@@ -45,6 +45,18 @@ public class DungeonRoomEditor : Editor
         newDoorStartsOpen = EditorGUILayout.Toggle("Start Open", newDoorStartsOpen);
 
         EditorGUILayout.Space(6f);
+        if (GUILayout.Button("📐 Apply Room Dimensions (Floor, Ceiling & Walls)", GUILayout.Height(26f)))
+        {
+            Undo.RecordObject(room, "Apply Room Dimensions");
+            room.ApplyDimensionsToGeometry();
+            DungeonBuilder db = Object.FindAnyObjectByType<DungeonBuilder>();
+            if (db != null)
+            {
+                db.ApplyMaterialsToAllSceneSurfaces();
+            }
+            EditorSceneManager.MarkSceneDirty(room.gameObject.scene);
+        }
+
         if (GUILayout.Button("🔄 Rebuild All Walls", GUILayout.Height(26f)))
         {
             Undo.RecordObject(room, "Rebuild Room Walls");

@@ -37,11 +37,15 @@ public class FirstPersonViewmodel : NetworkBehaviour
     private Transform flashlightTip;
     private Material flashlightLensMat;
     private bool lastFlashlightGlowState;
+    private Transform rpgRocketTransform;
+    private Transform leftRpgRocketTransform;
+    private PlayerRangedCombat rangedCombat;
 
     private void Awake()
     {
         inventory = GetComponent<PlayerInventory>();
         rb = GetComponent<Rigidbody>();
+        rangedCombat = GetComponent<PlayerRangedCombat>();
     }
 
     public override void OnNetworkSpawn()
@@ -57,7 +61,7 @@ public class FirstPersonViewmodel : NetworkBehaviour
 
     private void SetupViewmodelRoot()
     {
-        playerCam = GetComponentInChildren<Camera>();
+        playerCam = GetComponentInChildren<Camera>(true);
         if (playerCam == null)
         {
             return;
@@ -120,6 +124,7 @@ public class FirstPersonViewmodel : NetworkBehaviour
         CheckEquippedItemChange();
         UpdateMuzzleFlash();
         UpdateFlashlightLensGlow();
+        UpdateRpgRocketVisibility();
     }
 
     private void LateUpdate()
@@ -174,8 +179,18 @@ public class FirstPersonViewmodel : NetworkBehaviour
         if (leftViewmodelRoot != null)
         {
             Vector3 leftBob = new Vector3(-targetBob.x * 0.85f, targetBob.y * 0.85f, 0f);
-            leftViewmodelRoot.localPosition = leftDefaultOffset + leftBob;
-            leftViewmodelRoot.localRotation = Quaternion.Euler(0f, 3f, 0f);
+            Vector3 leftReloadPos = Vector3.zero;
+            Quaternion leftReloadRot = Quaternion.identity;
+            if (reloadTimer > 0f && reloadDuration > 0f)
+            {
+                float reloadPct = 1f - Mathf.Clamp01(reloadTimer / reloadDuration);
+                float dip = Mathf.Sin(reloadPct * Mathf.PI);
+                leftReloadPos = new Vector3(dip * 0.14f, dip * 0.03f, -dip * 0.05f);
+                leftReloadRot = Quaternion.Euler(0f, 18f * dip, -12f * dip);
+            }
+
+            leftViewmodelRoot.localPosition = leftDefaultOffset + leftBob + leftReloadPos;
+            leftViewmodelRoot.localRotation = Quaternion.Euler(0f, 3f, 0f) * leftReloadRot;
         }
     }
 
@@ -215,6 +230,11 @@ public class FirstPersonViewmodel : NetworkBehaviour
             flashlightTip = null;
             flashlightLensMat = null;
             lastFlashlightGlowState = false;
+            rpgRocketTransform = null;
+        }
+        else
+        {
+            leftRpgRocketTransform = null;
         }
 
         if (item == null)
@@ -230,17 +250,20 @@ public class FirstPersonViewmodel : NetworkBehaviour
 
         switch (item.ItemId)
         {
-            case "nailgun":
-                BuildNailgunModel(modelObj.transform);
+            case "rpg":
+                BuildRpgModel(modelObj.transform, item, isRightHand);
                 break;
-            case "shotgun":
-                BuildShotgunModel(modelObj.transform);
+            case "rpg_rocket":
+                BuildRpgRocketModel(modelObj.transform, item, isRightHand);
                 break;
             case "medkit":
                 BuildMedkitModel(modelObj.transform, isRightHand);
                 break;
             case "flashlight":
                 BuildFlashlightModel(modelObj.transform, isRightHand);
+                break;
+            case PlacedLandmine.LandmineItemId:
+                BuildLandmineModel(modelObj.transform, isRightHand);
                 break;
             default:
                 if (item.Type == ItemType.Scrap)
@@ -257,48 +280,163 @@ public class FirstPersonViewmodel : NetworkBehaviour
 
     // ── Procedural Weapon 3D Viewmodels ─────────────────────────────────────────
 
-    private void BuildNailgunModel(Transform parent)
+    private void BuildRpgModel(Transform parent, ItemData item, bool isRightHand)
     {
-        Color chassisOrange = new Color(0.95f, 0.48f, 0.12f); // Industrial tool safety orange
-        Color gunmetal = new Color(0.18f, 0.20f, 0.24f);
-        Color steel = new Color(0.75f, 0.78f, 0.82f);
+        GameObject visualPrefab = item != null && item.EquippedPrefab != null
+            ? item.EquippedPrefab
+            : Resources.Load<GameObject>("Items/RPGVisual");
 
-        // Main tool body / housing
-        CreatePart(parent, "Body", new Vector3(0f, 0f, 0.05f), new Vector3(0.09f, 0.12f, 0.24f), chassisOrange);
+        GameObject visual = null;
+        if (visualPrefab != null)
+        {
+            visual = Instantiate(visualPrefab, parent);
+        }
+#if UNITY_EDITOR
+        else
+        {
+            GameObject fbx = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Art/Models/Items/RPG.fbx");
+            if (fbx != null)
+            {
+                visual = Instantiate(fbx, parent);
+                Material mat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/RPGLauncherMaterial.mat");
+                if (mat != null)
+                {
+                    Renderer[] rends = visual.GetComponentsInChildren<Renderer>(true);
+                    for (int i = 0; i < rends.Length; i++)
+                    {
+                        rends[i].sharedMaterial = mat;
+                    }
+                }
+            }
+        }
+#endif
 
-        // Forward nose / nail guide nozzle
-        CreatePart(parent, "Nose", new Vector3(0f, -0.015f, 0.21f), new Vector3(0.045f, 0.045f, 0.12f), steel);
+        if (visual != null)
+        {
+            visual.name = "RPGModel";
+            float sideSign = isRightHand ? 1f : -1f;
+            float modelScale = visualPrefab != null ? 0.85f : 0.40f;
+            visual.transform.localPosition = new Vector3(-0.04f * sideSign, 0.05f, 0.14f);
+            visual.transform.localRotation = Quaternion.Euler(2f, -9f * sideSign, 0f);
+            visual.transform.localScale = Vector3.one * modelScale;
 
-        // Handle / trigger grip
-        CreatePart(parent, "Grip", new Vector3(0f, -0.11f, -0.04f), new Vector3(0.042f, 0.14f, 0.055f), gunmetal, Quaternion.Euler(18f, 0f, 0f));
+            Collider[] cols = visual.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                Destroy(cols[i]);
+            }
 
-        // Compressed air canister / bottom tank
-        CreatePart(parent, "AirTank", new Vector3(0f, -0.17f, -0.02f), new Vector3(0.065f, 0.10f, 0.065f), steel);
+            Renderer[] renderers = visual.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
 
-        // Top angled nail magazine
-        CreatePart(parent, "Magazine", new Vector3(0f, 0.075f, 0.08f), new Vector3(0.035f, 0.065f, 0.20f), gunmetal, Quaternion.Euler(-15f, 0f, 0f));
+            Transform[] children = visual.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < children.Length; i++)
+            {
+                if (children[i].name.IndexOf("empty", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    Destroy(children[i].gameObject);
+                    continue;
+                }
+
+                if (children[i].name.IndexOf("rocket", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (isRightHand)
+                    {
+                        rpgRocketTransform = children[i];
+                    }
+                    else
+                    {
+                        leftRpgRocketTransform = children[i];
+                    }
+                }
+            }
+            return;
+        }
+
+        Debug.LogWarning("[FirstPersonViewmodel] RPGVisual prefab not found; falling back to primitive tube.");
+        Color olive = new Color(0.28f, 0.34f, 0.24f);
+        CreatePart(parent, "Tube", new Vector3(0.04f, 0f, 0.08f), new Vector3(0.08f, 0.08f, 0.52f), olive);
     }
 
-    private void BuildShotgunModel(Transform parent)
+    private void BuildRpgRocketModel(Transform parent, ItemData item, bool isRightHand)
     {
-        Color darkReceiver = new Color(0.12f, 0.13f, 0.15f);
-        Color steelBarrel = new Color(0.28f, 0.30f, 0.34f);
-        Color woodGrip = new Color(0.42f, 0.24f, 0.14f); // Weathered wooden stock
+        GameObject visualPrefab = item != null && item.EquippedPrefab != null
+            ? item.EquippedPrefab
+            : Resources.Load<GameObject>("Items/RpgRocketVisual");
 
-        // Receiver box
-        CreatePart(parent, "Receiver", new Vector3(0f, 0f, 0.04f), new Vector3(0.075f, 0.095f, 0.24f), darkReceiver);
+        GameObject visual = null;
+        if (visualPrefab != null)
+        {
+            visual = Instantiate(visualPrefab, parent);
+        }
+#if UNITY_EDITOR
+        else
+        {
+            GameObject rocketPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Resources/Items/RpgRocketVisual.prefab");
+            if (rocketPrefab != null)
+            {
+                visual = Instantiate(rocketPrefab, parent);
+            }
+        }
+#endif
 
-        // Heavy steel barrel
-        CreatePart(parent, "Barrel", new Vector3(0f, 0.02f, 0.34f), new Vector3(0.048f, 0.048f, 0.42f), steelBarrel);
+        float sideSign = isRightHand ? 1f : -1f;
+        if (visual != null)
+        {
+            visual.name = "RPGRocketModel";
+            visual.transform.localPosition = new Vector3(-0.02f * sideSign, -0.02f, 0.14f);
+            visual.transform.localRotation = Quaternion.Euler(14f, -12f * sideSign, 0f);
+            visual.transform.localScale = Vector3.one * 0.72f;
 
-        // Under-barrel tubular magazine
-        CreatePart(parent, "MagTube", new Vector3(0f, -0.025f, 0.30f), new Vector3(0.038f, 0.038f, 0.36f), darkReceiver);
+            Collider[] cols = visual.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                Destroy(cols[i]);
+            }
 
-        // Ribbed pump slide grip
-        CreatePart(parent, "PumpGrip", new Vector3(0f, -0.025f, 0.24f), new Vector3(0.058f, 0.058f, 0.14f), woodGrip);
+            Renderer[] renderers = visual.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return;
+        }
 
-        // Rear stock / pistol grip
-        CreatePart(parent, "Stock", new Vector3(0f, -0.07f, -0.12f), new Vector3(0.052f, 0.13f, 0.16f), woodGrip, Quaternion.Euler(22f, 0f, 0f));
+        Color shaftColor = new Color(0.26f, 0.34f, 0.20f);
+        Color warheadColor = item != null ? item.SlotColor : new Color(1.00f, 0.60f, 0.20f);
+        CreatePart(parent, "RocketShaft", new Vector3(0f, -0.02f, 0.14f), new Vector3(0.055f, 0.055f, 0.24f), shaftColor);
+        CreatePart(parent, "RocketWarhead", new Vector3(0f, -0.02f, 0.29f), new Vector3(0.08f, 0.08f, 0.12f), warheadColor);
+    }
+
+    private void UpdateRpgRocketVisibility()
+    {
+        if (rangedCombat == null)
+        {
+            rangedCombat = GetComponent<PlayerRangedCombat>();
+        }
+
+        if (rpgRocketTransform != null)
+        {
+            bool showRightWarhead = rangedCombat == null || (!rangedCombat.IsReloading && rangedCombat.CurrentAmmo > 0);
+            if (rpgRocketTransform.gameObject.activeSelf != showRightWarhead)
+            {
+                rpgRocketTransform.gameObject.SetActive(showRightWarhead);
+            }
+        }
+
+        if (leftRpgRocketTransform != null)
+        {
+            bool inLobby = rangedCombat != null && rangedCombat.IsInLobby;
+            bool hasLeftAmmo = inventory != null && inventory.GetLeftHandSlot().ammo > 0;
+            bool showLeftWarhead = inLobby || hasLeftAmmo;
+            if (leftRpgRocketTransform.gameObject.activeSelf != showLeftWarhead)
+            {
+                leftRpgRocketTransform.gameObject.SetActive(showLeftWarhead);
+            }
+        }
     }
 
     private void BuildMedkitModel(Transform parent, bool isRightHand)
@@ -409,6 +547,17 @@ public class FirstPersonViewmodel : NetworkBehaviour
         CreatePart(parent, "ScrapBase", new Vector3(0f, -0.04f, 0.16f), new Vector3(0.14f, 0.08f, 0.14f), casingDark, tilt);
         CreatePart(parent, "ScrapCore", new Vector3(0f, -0.01f, 0.17f), new Vector3(0.09f, 0.09f, 0.09f), item.SlotColor, tilt);
         CreatePart(parent, "ScrapFin", new Vector3(0.05f, 0.02f, 0.14f), new Vector3(0.025f, 0.06f, 0.12f), new Color(0.55f, 0.58f, 0.62f), tilt);
+    }
+
+    private void BuildLandmineModel(Transform parent, bool isRightHand)
+    {
+        float sideSign = isRightHand ? 1f : -1f;
+        GameObject holder = new GameObject("LandmineViewmodelPivot");
+        holder.transform.SetParent(parent, false);
+        holder.transform.localPosition = new Vector3(-0.01f * sideSign, -0.05f, 0.22f);
+        holder.transform.localRotation = Quaternion.Euler(48f, -18f * sideSign, 10f * sideSign);
+
+        PlacedLandmine.BuildLandmineVisual(holder.transform, isArmedPreview: true, includeBeaconLight: false, out _, out _, scale: 0.65f);
     }
 
     private void BuildGenericToolModel(Transform parent, Color accent)

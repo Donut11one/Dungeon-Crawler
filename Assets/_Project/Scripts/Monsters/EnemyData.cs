@@ -7,9 +7,9 @@ using UnityEngine;
 [System.Serializable]
 public class EnemyData
 {
-    public string enemyId = "basic_abnormality";
-    public string displayName = "Containment Abnormality";
-    public string description = "A twitching red bio-mechanical entity.";
+    public string enemyId = "flesh_brute";
+    public string displayName = "Flesh Brute";
+    public string description = "A hulking mass of aggressive tissue. Slower, but attacks with crushing force.";
     public int maxHealth = 60;
     public float chaseSpeed = 4.2f;
     public float wanderSpeed = 2.2f;

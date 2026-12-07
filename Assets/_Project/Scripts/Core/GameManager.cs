@@ -276,7 +276,88 @@ public class GameManager : NetworkBehaviour
             }
         }
 
-        OnRoundOverClientRpc();
+        RescueExtractionZoneItemsToBunker(out int rescuedPadItems, out int rescuedPadValue);
+        OnRoundOverClientRpc(rescuedPadItems, rescuedPadValue);
+    }
+
+    /// <summary>
+    /// Server: Moves any scrap or items sitting inside an extraction zone back to the staging bunker
+    /// (if at least one contractor extracted) so players can pick them up and sell them at the shop.
+    /// </summary>
+    private void RescueExtractionZoneItemsToBunker(out int rescuedCount, out int rescuedScrapValue)
+    {
+        rescuedCount = 0;
+        rescuedScrapValue = 0;
+
+        if (!IsServer || extractedPlayers.Count == 0 || LobbyArea.Instance == null)
+        {
+            return;
+        }
+
+        ExtractionPoint[] pads = FindObjectsByType<ExtractionPoint>(FindObjectsInactive.Exclude);
+        if (pads == null || pads.Length == 0)
+        {
+            return;
+        }
+
+        WorldItemPickup[] allItems = FindObjectsByType<WorldItemPickup>(FindObjectsInactive.Exclude);
+        if (allItems == null || allItems.Length == 0)
+        {
+            return;
+        }
+
+        // Collect positions already occupied in the bunker so rescued items spawn cleanly side by side
+        List<Vector3> occupiedBunkerSpots = new List<Vector3>();
+        for (int i = 0; i < allItems.Length; i++)
+        {
+            WorldItemPickup existing = allItems[i];
+            if (existing != null && !existing.IsCollected.Value && LobbyArea.Instance.IsPointInsideLobby(existing.transform.position))
+            {
+                occupiedBunkerSpots.Add(existing.transform.position);
+            }
+        }
+
+        for (int i = 0; i < allItems.Length; i++)
+        {
+            WorldItemPickup pickup = allItems[i];
+            if (pickup == null || pickup.IsCollected.Value)
+            {
+                continue;
+            }
+
+            Vector3 pos = pickup.transform.position;
+            if (LobbyArea.Instance.IsPointInsideLobby(pos))
+            {
+                continue;
+            }
+
+            bool insideExtraction = false;
+            for (int p = 0; p < pads.Length; p++)
+            {
+                if (pads[p] != null && pads[p].IsWorldPointInExtractionZone(pos))
+                {
+                    insideExtraction = true;
+                    break;
+                }
+            }
+
+            if (!insideExtraction)
+            {
+                continue;
+            }
+
+            Vector3 returnSpot = LobbyArea.Instance.GetLootReturnPoint(occupiedBunkerSpots);
+            occupiedBunkerSpots.Add(returnSpot);
+            pickup.TeleportToBunkerServer(returnSpot);
+
+            rescuedCount++;
+            rescuedScrapValue += pickup.GetStackScrapValue();
+        }
+
+        if (rescuedCount > 0)
+        {
+            Debug.Log($"[GameManager] Rescued {rescuedCount} item(s) (${rescuedScrapValue} scrap value) from Extraction Zone back to the Bunker.");
+        }
     }
 
     /// <summary>
@@ -385,6 +466,13 @@ public class GameManager : NetworkBehaviour
                     ph.ResetPlayer(dungeonSpawn);
                 }
 
+                // Every carried RPG gets 1 fresh round on entering the dungeon
+                PlayerInventory inv = client.PlayerObject.GetComponent<PlayerInventory>();
+                if (inv != null)
+                {
+                    inv.RefillAllRpgAmmoServer();
+                }
+
                 clientIndex++;
             }
         }
@@ -436,6 +524,8 @@ public class GameManager : NetworkBehaviour
 
         int bankedAmount = 0;
         int totalBank = 0;
+        int carriedLootValue = 0;
+        int carriedItemCount = 0;
         if (NetworkManager.Singleton.ConnectedClients.TryGetValue(clientId, out NetworkClient client))
         {
             if (client.PlayerObject != null)
@@ -447,6 +537,13 @@ public class GameManager : NetworkBehaviour
                     totalBank = GroupCredits.Value;
                 }
 
+                PlayerInventory inv = client.PlayerObject.GetComponent<PlayerInventory>();
+                if (inv != null)
+                {
+                    carriedLootValue = inv.GetCarriedScrapValue();
+                    carriedItemCount = inv.GetCarriedItemCount();
+                }
+
                 PlayerController pc = client.PlayerObject.GetComponent<PlayerController>();
                 if (pc != null)
                 {
@@ -456,7 +553,7 @@ public class GameManager : NetworkBehaviour
         }
 
         // Notify all clients that this player escaped
-        OnPlayerExtractedClientRpc(clientId, bankedAmount, totalBank);
+        OnPlayerExtractedClientRpc(clientId, bankedAmount, totalBank, carriedLootValue, carriedItemCount);
 
         // Check if all players have now either extracted or died
         CheckRoundEndConditions();
@@ -528,6 +625,9 @@ public class GameManager : NetworkBehaviour
         RoundTimer.Value = 0f;
         AutoReturnTimer.Value = 0f;
 
+        // Move any remaining extraction pad scrap/items to the bunker BEFORE ResetDungeonEntities clears the dungeon floor
+        RescueExtractionZoneItemsToBunker(out _, out _);
+
         DungeonBuilder dungeonBuilder = FindAnyObjectByType<DungeonBuilder>();
         if (dungeonBuilder != null)
         {
@@ -544,20 +644,23 @@ public class GameManager : NetworkBehaviour
                     continue;
                 }
 
-                // If contractor died or failed to extract in time, their items disappear!
-                // If they extracted in time, their items stay with them!
-                if (!extractedPlayers.Contains(client.ClientId))
+                PlayerInventory inv = client.PlayerObject.GetComponent<PlayerInventory>();
+                if (inv != null)
                 {
-                    PlayerInventory inv = client.PlayerObject.GetComponent<PlayerInventory>();
-                    if (inv != null)
+                    if (!extractedPlayers.Contains(client.ClientId))
                     {
                         inv.ClearInventory();
+                        inv.EnsureStarterGear();
+                    }
+                    else
+                    {
+                        inv.RefillAllRpgAmmoServer();
                     }
                 }
 
                 Vector3 lobbySpawn = LobbyArea.Instance != null
                     ? LobbyArea.Instance.GetLobbySpawnPoint(clientIndex)
-                    : new Vector3(0f, 1f, -80f);
+                    : LobbyArea.DefaultLobbyCenter + Vector3.up;
 
                 PlayerHealth ph = client.PlayerObject.GetComponent<PlayerHealth>();
                 if (ph != null)
@@ -648,6 +751,12 @@ public class GameManager : NetworkBehaviour
                 if (pc != null)
                 {
                     pc.IsReadyToDive.Value = false;
+                }
+
+                PlayerInventory inv = client.PlayerObject.GetComponent<PlayerInventory>();
+                if (inv != null)
+                {
+                    inv.RefillAllRpgAmmoServer();
                 }
 
                 clientIndex++;
@@ -749,12 +858,13 @@ public class GameManager : NetworkBehaviour
     }
 
     [Rpc(SendTo.ClientsAndHost)]
-    private void OnRoundOverClientRpc()
+    private void OnRoundOverClientRpc(int padItemCount, int padScrapValue)
     {
-        Debug.Log("[GameManager] Round Over - Time's Up!");
+        Debug.Log($"[GameManager] Round Over! Pad loot returned to bunker: {padItemCount} item(s), ${padScrapValue} scrap.");
         GameHUD hud = FindAnyObjectByType<GameHUD>();
         if (hud != null)
         {
+            hud.SetRoundOverPadLoot(padItemCount, padScrapValue);
             hud.ShowRoundOver();
         }
         Cursor.lockState = CursorLockMode.None;
@@ -762,14 +872,14 @@ public class GameManager : NetworkBehaviour
     }
 
     [Rpc(SendTo.ClientsAndHost)]
-    private void OnPlayerExtractedClientRpc(ulong clientId, int bankedAmount, int totalBank)
+    private void OnPlayerExtractedClientRpc(ulong clientId, int bankedAmount, int totalBank, int carriedLootValue, int carriedItemCount)
     {
-        Debug.Log($"[GameManager] Player {clientId} ESCAPED to Lobby! Banked +${bankedAmount} (Total Bank: ${totalBank})");
+        Debug.Log($"[GameManager] Player {clientId} ESCAPED to Bunker! Instant Banked: +${bankedAmount}, Kept Scrap: ${carriedLootValue} ({carriedItemCount} item(s))");
         extractedPlayers.Add(clientId);
         GameHUD hud = FindAnyObjectByType<GameHUD>();
         if (hud != null)
         {
-            hud.RegisterExtraction(clientId, bankedAmount, totalBank);
+            hud.RegisterExtraction(clientId, bankedAmount, totalBank, carriedLootValue, carriedItemCount);
         }
     }
 

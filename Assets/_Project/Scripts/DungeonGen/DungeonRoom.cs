@@ -121,8 +121,9 @@ public class DungeonRoom : MonoBehaviour
         RebuildWalls();
     }
 
-    public void RebuildWalls(float wallHeight = 4f, float doorWidth = 3.2f, Color? wallColor = null)
+    public void RebuildWalls(float wallHeight = -1f, float doorWidth = 3.2f, Color? wallColor = null)
     {
+        float resolvedHeight = wallHeight > 0f ? wallHeight : (roomDimensions.y > 0f ? roomDimensions.y : 4f);
         Color col = wallColor ?? new Color(0.35f, 0.32f, 0.30f);
 
         List<GameObject> toDestroy = new List<GameObject>();
@@ -132,6 +133,14 @@ public class DungeonRoom : MonoBehaviour
             if (child.name.StartsWith("WallN") || child.name.StartsWith("WallS") ||
                 child.name.StartsWith("WallE") || child.name.StartsWith("WallW"))
             {
+                if (!wallColor.HasValue)
+                {
+                    Renderer existingRend = child.GetComponent<Renderer>();
+                    if (existingRend != null && existingRend.sharedMaterial != null)
+                    {
+                        col = existingRend.sharedMaterial.color;
+                    }
+                }
                 toDestroy.Add(child.gameObject);
             }
         }
@@ -148,10 +157,36 @@ public class DungeonRoom : MonoBehaviour
         float roomW = roomDimensions.x;
         float roomD = roomDimensions.z;
 
-        BuildWallSide(WallSide.North, roomW, roomD, wallHeight, col);
-        BuildWallSide(WallSide.South, roomW, roomD, wallHeight, col);
-        BuildWallSide(WallSide.East, roomW, roomD, wallHeight, col);
-        BuildWallSide(WallSide.West, roomW, roomD, wallHeight, col);
+        BuildWallSide(WallSide.North, roomW, roomD, resolvedHeight, col);
+        BuildWallSide(WallSide.South, roomW, roomD, resolvedHeight, col);
+        BuildWallSide(WallSide.East, roomW, roomD, resolvedHeight, col);
+        BuildWallSide(WallSide.West, roomW, roomD, resolvedHeight, col);
+    }
+
+    /// <summary>
+    /// Resizes Floor and Ceiling meshes to match current roomDimensions and rebuilds perimeter walls.
+    /// </summary>
+    public void ApplyDimensionsToGeometry(float doorWidth = 3.2f)
+    {
+        float w = Mathf.Max(1f, roomDimensions.x);
+        float h = Mathf.Max(1f, roomDimensions.y);
+        float d = Mathf.Max(1f, roomDimensions.z);
+
+        Transform floor = transform.Find("Floor");
+        if (floor != null)
+        {
+            floor.localPosition = Vector3.zero;
+            floor.localScale = new Vector3(w, 0.2f, d);
+        }
+
+        Transform ceiling = transform.Find("Ceiling");
+        if (ceiling != null)
+        {
+            ceiling.localPosition = new Vector3(0f, h, 0f);
+            ceiling.localScale = new Vector3(w, 0.2f, d);
+        }
+
+        RebuildWalls(h, doorWidth, null);
     }
 
     private void BuildWallSide(WallSide side, float roomW, float roomD, float wallHeight, Color wallCol)
@@ -317,7 +352,14 @@ public class DungeonRoom : MonoBehaviour
         Quaternion localRotation,
         GameObject contentPrefab = null,
         string channel = "",
-        bool autoSpawn = true
+        bool autoSpawn = true,
+        bool startsOpen = false,
+        float resetDelay = 0f,
+        bool latchTriggered = false,
+        Vector3? localScale = null,
+        int requiredLevers = 0,
+        string displayName = "",
+        bool toggleable = true
     )
     {
         GameObject socketObj = new GameObject($"Socket_{socketId}");
@@ -326,7 +368,20 @@ public class DungeonRoom : MonoBehaviour
         socketObj.transform.localRotation = localRotation;
 
         RoomSocket socket = socketObj.AddComponent<RoomSocket>();
-        socket.Initialize(socketId, type, contentPrefab, channel, autoSpawn);
+        socket.Initialize(
+            socketId,
+            type,
+            contentPrefab,
+            channel,
+            autoSpawn,
+            startsOpen,
+            resetDelay,
+            latchTriggered,
+            localScale,
+            requiredLevers,
+            displayName,
+            toggleable
+        );
 
         if (!sockets.Contains(socket))
         {

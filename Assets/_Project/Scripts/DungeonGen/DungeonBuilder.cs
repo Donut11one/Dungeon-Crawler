@@ -87,6 +87,10 @@ public class DungeonBuilder : NetworkBehaviour
 
     private readonly List<Vector3> enemySpawnPoints = new();
     private readonly List<string> enemySpawnArchetypes = new();
+    private readonly List<Vector3> foundItemSpawnPoints = new();
+    private readonly List<string> foundItemSpawnIds = new();
+    private readonly List<int> foundItemSpawnCounts = new();
+    private readonly List<Quaternion> foundItemSpawnRotations = new();
     private readonly List<Vector3> playerSpawnPoints = new();
     private readonly List<GameObject> spawnedEnemies = new();
     private readonly List<DungeonRoom> dungeonRooms = new();
@@ -284,6 +288,17 @@ public class DungeonBuilder : NetworkBehaviour
         return null;
     }
 
+    private static string GetDefaultSpawnArchetypeId()
+    {
+        EnemyRegistry.Initialize();
+        EnemyData fallback = EnemyRegistry.GetDefaultEnemy();
+        if (fallback != null && !string.IsNullOrEmpty(fallback.enemyId) && fallback.enemyId != "basic_abnormality")
+        {
+            return fallback.enemyId;
+        }
+        return "flesh_brute";
+    }
+
     /// <summary>
     /// Resolves any GameObject name (e.g. "Enemy_flesh_brute (1)", "Enemy_FleshBrute", "EnemyPrefab")
     /// into a valid registered archetype ID from Enemies.json.
@@ -292,7 +307,7 @@ public class DungeonBuilder : NetworkBehaviour
     {
         if (string.IsNullOrEmpty(rawName))
         {
-            return "basic_abnormality";
+            return GetDefaultSpawnArchetypeId();
         }
 
         string clean = rawName.Replace("(Clone)", "").Trim();
@@ -313,7 +328,7 @@ public class DungeonBuilder : NetworkBehaviour
 
         if (string.IsNullOrEmpty(clean) || clean.Equals("Prefab", System.StringComparison.OrdinalIgnoreCase))
         {
-            return "basic_abnormality";
+            return GetDefaultSpawnArchetypeId();
         }
 
         EnemyRegistry.Initialize();
@@ -342,7 +357,7 @@ public class DungeonBuilder : NetworkBehaviour
             }
         }
 
-        return "basic_abnormality";
+        return GetDefaultSpawnArchetypeId();
     }
 
     // ── Unity / NGO lifecycle ────────────────────────────────────────────────
@@ -379,6 +394,7 @@ public class DungeonBuilder : NetworkBehaviour
             }
             SpawnEnemies();
             SpawnModularFeatures();
+            SpawnFoundItems();
         }
         else
         {
@@ -477,13 +493,30 @@ public class DungeonBuilder : NetworkBehaviour
 
     private void EnsureEnemyPrefab()
     {
-        // 1. If enemyPrefab is not assigned, load base from NetworkPrefabBootstrapper
-        if (enemyPrefab == null)
+        // 1. If enemyPrefab is unset or points to the model-less base template, resolve a concrete spawnable variant first
+        if (enemyPrefab == null || enemyPrefab.name == "EnemyPrefab")
         {
-            enemyPrefab = NetworkPrefabBootstrapper.GetBaseEnemyPrefab();
+            GameObject candidate = NetworkPrefabBootstrapper.GetBaseEnemyPrefab();
+            if (candidate != null && (enemyPrefab == null || candidate.name != "EnemyPrefab"))
+            {
+                enemyPrefab = candidate;
+            }
         }
 
         // 2. Direct Resources fallback
+        if (enemyPrefab == null || enemyPrefab.name == "EnemyPrefab")
+        {
+            GameObject resVariant = Resources.Load<GameObject>("Prefabs/Entities/Enemy_FleshBrute");
+            if (resVariant == null)
+            {
+                resVariant = Resources.Load<GameObject>("Entities/Enemy_FleshBrute");
+            }
+            if (resVariant != null)
+            {
+                enemyPrefab = resVariant;
+            }
+        }
+
         if (enemyPrefab == null)
         {
             enemyPrefab = Resources.Load<GameObject>("Prefabs/Entities/EnemyPrefab");
@@ -494,19 +527,28 @@ public class DungeonBuilder : NetworkBehaviour
         }
 
 #if UNITY_EDITOR
+        if (enemyPrefab == null || enemyPrefab.name == "EnemyPrefab")
+        {
+            GameObject editorVariant = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Entities/Enemy_FleshBrute.prefab");
+            if (editorVariant != null)
+            {
+                enemyPrefab = editorVariant;
+            }
+        }
+
         if (enemyPrefab == null)
         {
             enemyPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Entities/EnemyPrefab.prefab");
         }
 #endif
 
-        if (enemyPrefab == null && NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig != null && NetworkManager.Singleton.NetworkConfig.Prefabs != null)
+        if ((enemyPrefab == null || enemyPrefab.name == "EnemyPrefab") && NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig != null && NetworkManager.Singleton.NetworkConfig.Prefabs != null)
         {
             if (NetworkManager.Singleton.NetworkConfig.Prefabs.Prefabs != null)
             {
                 foreach (var netPrefab in NetworkManager.Singleton.NetworkConfig.Prefabs.Prefabs)
                 {
-                    if (netPrefab.Prefab != null && netPrefab.Prefab.GetComponent<EnemyHealth>() != null)
+                    if (netPrefab.Prefab != null && netPrefab.Prefab.GetComponent<EnemyHealth>() != null && netPrefab.Prefab.name != "EnemyPrefab")
                     {
                         enemyPrefab = netPrefab.Prefab;
                         break;
@@ -514,7 +556,7 @@ public class DungeonBuilder : NetworkBehaviour
                 }
             }
 
-            if (enemyPrefab == null && NetworkManager.Singleton.NetworkConfig.Prefabs.NetworkPrefabsLists != null)
+            if ((enemyPrefab == null || enemyPrefab.name == "EnemyPrefab") && NetworkManager.Singleton.NetworkConfig.Prefabs.NetworkPrefabsLists != null)
             {
                 foreach (var prefabsList in NetworkManager.Singleton.NetworkConfig.Prefabs.NetworkPrefabsLists)
                 {
@@ -524,13 +566,13 @@ public class DungeonBuilder : NetworkBehaviour
                     }
                     foreach (var netPrefab in prefabsList.PrefabList)
                     {
-                        if (netPrefab.Prefab != null && netPrefab.Prefab.GetComponent<EnemyHealth>() != null)
+                        if (netPrefab.Prefab != null && netPrefab.Prefab.GetComponent<EnemyHealth>() != null && netPrefab.Prefab.name != "EnemyPrefab")
                         {
                             enemyPrefab = netPrefab.Prefab;
                             break;
                         }
                     }
-                    if (enemyPrefab != null)
+                    if (enemyPrefab != null && enemyPrefab.name != "EnemyPrefab")
                     {
                         break;
                     }
@@ -542,7 +584,7 @@ public class DungeonBuilder : NetworkBehaviour
         List<GameObject> bootstrapperEnemies = NetworkPrefabBootstrapper.GetLoadedEnemyPrefabs();
         for (int i = 0; i < bootstrapperEnemies.Count; i++)
         {
-            if (bootstrapperEnemies[i] != null && !enemyPrefabs.Contains(bootstrapperEnemies[i]))
+            if (bootstrapperEnemies[i] != null && bootstrapperEnemies[i].name != "EnemyPrefab" && !enemyPrefabs.Contains(bootstrapperEnemies[i]))
             {
                 enemyPrefabs.Add(bootstrapperEnemies[i]);
             }
@@ -555,6 +597,10 @@ public class DungeonBuilder : NetworkBehaviour
             for (int i = 0; i < files.Length; i++)
             {
                 string relPath = files[i].Replace('\\', '/');
+                if (System.IO.Path.GetFileName(relPath) == "EnemyPrefab.prefab")
+                {
+                    continue;
+                }
                 GameObject p = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(relPath);
                 if (p != null && !enemyPrefabs.Contains(p))
                 {
@@ -727,12 +773,38 @@ public class DungeonBuilder : NetworkBehaviour
             }
         }
 
+        // Capture any scene-placed found item spawners before clearing
+        List<Vector3> prePlacedItemPositions = new List<Vector3>();
+        List<string> prePlacedItemIds = new List<string>();
+        List<int> prePlacedItemCounts = new List<int>();
+        List<Quaternion> prePlacedItemRotations = new List<Quaternion>();
+
+        WorldItemSpawner[] sceneItemSpawners = FindObjectsByType<WorldItemSpawner>(FindObjectsInactive.Exclude);
+        if (sceneItemSpawners != null && sceneItemSpawners.Length > 0)
+        {
+            for (int s = 0; s < sceneItemSpawners.Length; s++)
+            {
+                WorldItemSpawner spawner = sceneItemSpawners[s];
+                if (spawner != null && !string.IsNullOrEmpty(spawner.ItemId))
+                {
+                    prePlacedItemPositions.Add(spawner.transform.position);
+                    prePlacedItemIds.Add(spawner.ItemId);
+                    prePlacedItemCounts.Add(spawner.Count);
+                    prePlacedItemRotations.Add(spawner.transform.rotation);
+                }
+            }
+        }
+
         ClearDungeonHierarchy();
 
         dungeonRoot = new GameObject("Dungeon");
         dungeonRooms.Clear();
         enemySpawnPoints.Clear();
         enemySpawnArchetypes.Clear();
+        foundItemSpawnPoints.Clear();
+        foundItemSpawnIds.Clear();
+        foundItemSpawnCounts.Clear();
+        foundItemSpawnRotations.Clear();
         playerSpawnPoints.Clear();
 
         DungeonLayoutData layout = currentResolvedLayout != null ? currentResolvedLayout : GetResolvedLayout();
@@ -776,6 +848,32 @@ public class DungeonBuilder : NetworkBehaviour
             }
         }
 
+        // Merge any scene-placed found item spawners not already covered by the layout asset
+        if (prePlacedItemPositions.Count > 0)
+        {
+            for (int i = 0; i < prePlacedItemPositions.Count; i++)
+            {
+                bool alreadyCovered = false;
+                for (int s = 0; s < foundItemSpawnPoints.Count; s++)
+                {
+                    if (Vector3.Distance(foundItemSpawnPoints[s], prePlacedItemPositions[i]) < 0.75f &&
+                        string.Equals(foundItemSpawnIds[s], prePlacedItemIds[i], System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        alreadyCovered = true;
+                        break;
+                    }
+                }
+
+                if (!alreadyCovered)
+                {
+                    foundItemSpawnPoints.Add(prePlacedItemPositions[i]);
+                    foundItemSpawnIds.Add(prePlacedItemIds[i]);
+                    foundItemSpawnCounts.Add(prePlacedItemCounts[i]);
+                    foundItemSpawnRotations.Add(prePlacedItemRotations[i]);
+                }
+            }
+        }
+
         // NavMesh surface on dungeon root
         navSurface = dungeonRoot.AddComponent<NavMeshSurface>();
         navSurface.collectObjects = CollectObjects.Children;
@@ -801,6 +899,18 @@ public class DungeonBuilder : NetworkBehaviour
         {
             if (Application.isPlaying)
             {
+                bool isServer = NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
+                if (isServer)
+                {
+                    NetworkObject[] staleNetObjs = existing.GetComponentsInChildren<NetworkObject>(true);
+                    for (int i = 0; i < staleNetObjs.Length; i++)
+                    {
+                        if (staleNetObjs[i] != null && staleNetObjs[i].IsSpawned)
+                        {
+                            staleNetObjs[i].Despawn(false);
+                        }
+                    }
+                }
                 Destroy(existing);
             }
             else
@@ -836,20 +946,10 @@ public class DungeonBuilder : NetworkBehaviour
                 };
                 // Avoid duplicating doors if roomData.doors explicitly contains authored doors
                 bool spawnDoorwayDoor = def.hasDoor && (roomData.doors == null || roomData.doors.Count == 0);
-                doors.Add(new Door(s, def.width, def.offset, spawnDoorwayDoor, def.doorChannel, def.doorStartsOpen));
+                doors.Add(new Door(s, def.width, def.offset, spawnDoorwayDoor, def.doorChannel, def.doorStartsOpen, def.doorLatchOnceTriggered));
             }
 
-            DungeonRoom room = Room(
-                roomData.position,
-                roomData.rotation,
-                roomData.dimensions.x,
-                roomData.dimensions.z,
-                roomData.roomLabel,
-                roomData.floorColor,
-                roomData.wallColor,
-                roomData.ceilingColor,
-                doors.ToArray()
-            );
+            DungeonRoom room = BuildRoomFromLayout(roomData, h, doors.ToArray());
 
             room.SetDoorways(roomData.doorways);
 
@@ -863,7 +963,15 @@ public class DungeonBuilder : NetworkBehaviour
                     lever.localPosition,
                     Quaternion.Euler(lever.localEulerAngles),
                     leverPrefab,
-                    lever.mechanismChannel
+                    lever.mechanismChannel,
+                    true,
+                    false,
+                    lever.resetDelay,
+                    false,
+                    lever.localScale,
+                    0,
+                    lever.leverName,
+                    lever.toggleable
                 );
             }
 
@@ -877,17 +985,29 @@ public class DungeonBuilder : NetworkBehaviour
                     door.localPosition,
                     Quaternion.Euler(door.localEulerAngles),
                     doorPrefab,
-                    door.mechanismChannel
+                    door.mechanismChannel,
+                    true,
+                    door.startsOpen,
+                    0f,
+                    door.latchOnceTriggered,
+                    door.localScale,
+                    door.requiredLevers,
+                    door.doorName,
+                    true
                 );
             }
 
             // Props (pillars, obstacles, decorative cubes)
             if (roomData.props != null)
             {
+                Material resolvedWallMat = roomData.roomWallMaterial != null ? roomData.roomWallMaterial : wallMaterial;
                 for (int pr = 0; pr < roomData.props.Count; pr++)
                 {
                     PropPlacementData prop = roomData.props[pr];
-                    Prim(room.transform, prop.propName, prop.localPosition, prop.localScale, prop.color, prop.localEulerAngles);
+                    Material propMat = prop.propName.StartsWith("Pillar", System.StringComparison.OrdinalIgnoreCase)
+                        ? resolvedWallMat
+                        : null;
+                    Prim(room.transform, prop.propName, prop.localPosition, prop.localScale, prop.color, propMat, prop.localEulerAngles);
                 }
             }
 
@@ -898,20 +1018,39 @@ public class DungeonBuilder : NetworkBehaviour
                 enemySpawnArchetypes.Add(roomData.enemySpawns[e].enemyId);
             }
 
+            // Found item spawns transformed by room transform
+            if (roomData.itemSpawns != null)
+            {
+                for (int it = 0; it < roomData.itemSpawns.Count; it++)
+                {
+                    ItemSpawnPlacementData itemData = roomData.itemSpawns[it];
+                    if (itemData == null || string.IsNullOrEmpty(itemData.itemId))
+                    {
+                        continue;
+                    }
+
+                    foundItemSpawnPoints.Add(room.transform.TransformPoint(itemData.localPosition));
+                    foundItemSpawnIds.Add(itemData.itemId);
+                    foundItemSpawnCounts.Add(Mathf.Max(1, itemData.count));
+                    foundItemSpawnRotations.Add(room.transform.rotation * Quaternion.Euler(itemData.localEulerAngles));
+                }
+            }
+
             // Player spawns transformed by room transform
             for (int p = 0; p < roomData.playerSpawns.Count; p++)
             {
                 playerSpawnPoints.Add(room.transform.TransformPoint(roomData.playerSpawns[p]));
             }
 
-            // Extraction point transformed by room transform
+            // Extraction point transformed by room transform and oriented to face the room's primary doorway
             if (roomData.hasExtractionPoint)
             {
                 Vector3 extPos = room.transform.TransformPoint(roomData.extractionLocalPosition);
-                CreateCustomExtractionPoint(extPos);
+                Quaternion extRot = ResolveRoomExtractionRotation(room, roomData);
+                CreateCustomExtractionPoint(extPos, extRot);
             }
 
-            // Spawn facility ceiling light fixture for the room
+            // Spawn facility ceiling light fixture for the room (skip auto-light if room explicitly authored lights)
             if (roomData.lights != null && roomData.lights.Count > 0)
             {
                 for (int l = 0; l < roomData.lights.Count; l++)
@@ -927,7 +1066,7 @@ public class DungeonBuilder : NetworkBehaviour
                     );
                 }
             }
-            else
+            else if (!roomData.hasCustomLights)
             {
                 Vector3 lightPos = new Vector3(0f, h - 0.12f, 0f);
                 LightFlickerMode flicker = (r % 4 == 2) ? LightFlickerMode.OccasionalFlicker : LightFlickerMode.Steady;
@@ -1165,8 +1304,9 @@ public class DungeonBuilder : NetworkBehaviour
         public bool hasDoor;
         public string doorChannel;
         public bool doorStartsOpen;
+        public bool doorLatchOnceTriggered;
 
-        public Door(Side s, float w, float o, bool hasDoor = false, string channel = "", bool startsOpen = false)
+        public Door(Side s, float w, float o, bool hasDoor = false, string channel = "", bool startsOpen = false, bool latchTriggered = false)
         {
             side = s;
             width = w;
@@ -1174,30 +1314,83 @@ public class DungeonBuilder : NetworkBehaviour
             this.hasDoor = hasDoor;
             this.doorChannel = channel;
             this.doorStartsOpen = startsOpen;
+            this.doorLatchOnceTriggered = latchTriggered;
         }
 
-        public static Door N(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false)
+        public static Door N(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false, bool latchTriggered = false)
         {
-            return new Door(Side.N, w, o, hasDoor, channel, startsOpen);
+            return new Door(Side.N, w, o, hasDoor, channel, startsOpen, latchTriggered);
         }
 
-        public static Door S(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false)
+        public static Door S(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false, bool latchTriggered = false)
         {
-            return new Door(Side.S, w, o, hasDoor, channel, startsOpen);
+            return new Door(Side.S, w, o, hasDoor, channel, startsOpen, latchTriggered);
         }
 
-        public static Door E(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false)
+        public static Door E(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false, bool latchTriggered = false)
         {
-            return new Door(Side.E, w, o, hasDoor, channel, startsOpen);
+            return new Door(Side.E, w, o, hasDoor, channel, startsOpen, latchTriggered);
         }
 
-        public static Door W(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false)
+        public static Door W(float w, float o = 0f, bool hasDoor = false, string channel = "", bool startsOpen = false, bool latchTriggered = false)
         {
-            return new Door(Side.W, w, o, hasDoor, channel, startsOpen);
+            return new Door(Side.W, w, o, hasDoor, channel, startsOpen, latchTriggered);
         }
     }
 
     // ── Room construction ────────────────────────────────────────────────────
+    private DungeonRoom BuildRoomFromLayout(RoomLayoutData roomData, float height, params Door[] doors)
+    {
+        float width = roomData.dimensions.x > 0f ? roomData.dimensions.x : 10f;
+        float depth = roomData.dimensions.z > 0f ? roomData.dimensions.z : 10f;
+
+        GameObject go = new GameObject(roomData.roomLabel);
+        go.transform.parent = dungeonRoot.transform;
+        go.transform.position = roomData.position;
+        go.transform.rotation = Quaternion.Euler(roomData.rotation);
+        go.transform.localScale = roomData.localScale.sqrMagnitude > 0.0001f ? roomData.localScale : Vector3.one;
+
+        DungeonRoom room = go.AddComponent<DungeonRoom>();
+        room.Configure(roomData.roomId, roomData.roomLabel, new Vector3(width, height, depth));
+        room.RoomWallMaterial = roomData.roomWallMaterial;
+        dungeonRooms.Add(room);
+
+        Material resolvedWallMat = roomData.roomWallMaterial != null ? roomData.roomWallMaterial : wallMaterial;
+
+        if (roomData.useCustomFloorCeiling && roomData.structuralSurfaces != null)
+        {
+            for (int s = 0; s < roomData.structuralSurfaces.Count; s++)
+            {
+                PropPlacementData surf = roomData.structuralSurfaces[s];
+                Material surfMat = surf.propName.IndexOf("Ceiling", System.StringComparison.OrdinalIgnoreCase) >= 0
+                    ? ceilingMaterial
+                    : floorMaterial;
+                Prim(go.transform, surf.propName, surf.localPosition, surf.localScale, surf.color, surfMat, surf.localEulerAngles);
+            }
+        }
+        else
+        {
+            Prim(go.transform, "Floor", Vector3.zero, new Vector3(width, 0.2f, depth), roomData.floorColor, floorMaterial);
+            Prim(go.transform, "Ceiling", new Vector3(0f, height, 0f), new Vector3(width, 0.2f, depth), roomData.ceilingColor, ceilingMaterial);
+        }
+
+        if (roomData.useCustomWalls && roomData.walls != null)
+        {
+            for (int w = 0; w < roomData.walls.Count; w++)
+            {
+                PropPlacementData wallData = roomData.walls[w];
+                Prim(go.transform, wallData.propName, wallData.localPosition, wallData.localScale, wallData.color, resolvedWallMat, wallData.localEulerAngles);
+            }
+        }
+        else
+        {
+            BuildPerimeterWalls(go.transform, width, depth, height, roomData.wallColor, resolvedWallMat, doors);
+        }
+
+        AddDoorwaySockets(room, roomData.roomLabel, width, depth, doors);
+        return room;
+    }
+
     private DungeonRoom Room(
         Vector3 centre,
         Vector3 rotationEuler,
@@ -1219,18 +1412,35 @@ public class DungeonBuilder : NetworkBehaviour
         room.Configure(label, label, new Vector3(width, wallHeight, depth));
         dungeonRooms.Add(room);
 
-        // Floor
+        // Floor & Ceiling
         Prim(go.transform, "Floor", Vector3.zero, new Vector3(width, 0.2f, depth), floorCol, floorMaterial);
-
-        // Ceiling
         Prim(go.transform, "Ceiling", new Vector3(0f, wallHeight, 0f), new Vector3(width, 0.2f, depth), ceilingCol, ceilingMaterial);
 
         // Four walls (with doorway cuts)
-        BuildWall(go.transform, Door.Side.N, width, depth, wallCol, doors);
-        BuildWall(go.transform, Door.Side.S, width, depth, wallCol, doors);
-        BuildWall(go.transform, Door.Side.E, width, depth, wallCol, doors);
-        BuildWall(go.transform, Door.Side.W, width, depth, wallCol, doors);
+        BuildPerimeterWalls(go.transform, width, depth, wallHeight, wallCol, wallMaterial, doors);
 
+        AddDoorwaySockets(room, label, width, depth, doors);
+        return room;
+    }
+
+    private void BuildPerimeterWalls(
+        Transform parent,
+        float width,
+        float depth,
+        float height,
+        Color wallCol,
+        Material wallMat,
+        Door[] doors
+    )
+    {
+        BuildWall(parent, Door.Side.N, width, depth, height, wallCol, wallMat, doors);
+        BuildWall(parent, Door.Side.S, width, depth, height, wallCol, wallMat, doors);
+        BuildWall(parent, Door.Side.E, width, depth, height, wallCol, wallMat, doors);
+        BuildWall(parent, Door.Side.W, width, depth, height, wallCol, wallMat, doors);
+    }
+
+    private void AddDoorwaySockets(DungeonRoom room, string label, float width, float depth, Door[] doors)
+    {
         // For any doorway with hasDoor = true, add a modular door socket!
         for (int i = 0; i < doors.Length; i++)
         {
@@ -1263,11 +1473,12 @@ public class DungeonBuilder : NetworkBehaviour
                 doorLocalRot,
                 doorPrefab,
                 d.doorChannel,
-                true
+                true,
+                d.doorStartsOpen,
+                0f,
+                d.doorLatchOnceTriggered
             );
         }
-
-        return room;
     }
 
     private DungeonRoom Room(
@@ -1289,7 +1500,9 @@ public class DungeonBuilder : NetworkBehaviour
         Door.Side side,
         float roomW,
         float roomD,
+        float wallH,
         Color wallCol,
+        Material wallMat,
         Door[] doors
     )
     {
@@ -1308,10 +1521,10 @@ public class DungeonBuilder : NetworkBehaviour
 
         Vector3 wallCentre = side switch
         {
-            Door.Side.N => new Vector3(0f, wallHeight * 0.5f, roomD * 0.5f),
-            Door.Side.S => new Vector3(0f, wallHeight * 0.5f, -roomD * 0.5f),
-            Door.Side.E => new Vector3(roomW * 0.5f, wallHeight * 0.5f, 0f),
-            _ => new Vector3(-roomW * 0.5f, wallHeight * 0.5f, 0f)
+            Door.Side.N => new Vector3(0f, wallH * 0.5f, roomD * 0.5f),
+            Door.Side.S => new Vector3(0f, wallH * 0.5f, -roomD * 0.5f),
+            Door.Side.E => new Vector3(roomW * 0.5f, wallH * 0.5f, 0f),
+            _ => new Vector3(-roomW * 0.5f, wallH * 0.5f, 0f)
         };
 
         Vector3 spanAxis = nsWall ? Vector3.right : Vector3.forward;
@@ -1319,9 +1532,9 @@ public class DungeonBuilder : NetworkBehaviour
         if (door == null)
         {
             Vector3 scale = nsWall
-                ? new Vector3(span, wallHeight, wallThickness)
-                : new Vector3(wallThickness, wallHeight, span);
-            Prim(parent, $"Wall{side}", wallCentre, scale, wallCol, wallMaterial);
+                ? new Vector3(span, wallH, wallThickness)
+                : new Vector3(wallThickness, wallH, span);
+            Prim(parent, $"Wall{side}", wallCentre, scale, wallCol, wallMat);
             return;
         }
 
@@ -1341,9 +1554,9 @@ public class DungeonBuilder : NetworkBehaviour
             float centreOfs = -halfSpan + leftLen * 0.5f;
             Vector3 pos = wallCentre + spanAxis * centreOfs;
             Vector3 scale = nsWall
-                ? new Vector3(leftLen, wallHeight, wallThickness)
-                : new Vector3(wallThickness, wallHeight, leftLen);
-            Prim(parent, $"Wall{side}_L", pos, scale, wallCol, wallMaterial);
+                ? new Vector3(leftLen, wallH, wallThickness)
+                : new Vector3(wallThickness, wallH, leftLen);
+            Prim(parent, $"Wall{side}_L", pos, scale, wallCol, wallMat);
         }
 
         float rightLen = halfSpan - gapR;
@@ -1352,9 +1565,9 @@ public class DungeonBuilder : NetworkBehaviour
             float centreOfs = halfSpan - rightLen * 0.5f;
             Vector3 pos = wallCentre + spanAxis * centreOfs;
             Vector3 scale = nsWall
-                ? new Vector3(rightLen, wallHeight, wallThickness)
-                : new Vector3(wallThickness, wallHeight, rightLen);
-            Prim(parent, $"Wall{side}_R", pos, scale, wallCol, wallMaterial);
+                ? new Vector3(rightLen, wallH, wallThickness)
+                : new Vector3(wallThickness, wallH, rightLen);
+            Prim(parent, $"Wall{side}_R", pos, scale, wallCol, wallMat);
         }
     }
 
@@ -1375,6 +1588,13 @@ public class DungeonBuilder : NetworkBehaviour
         obj.transform.localRotation = localEuler.HasValue ? Quaternion.Euler(localEuler.Value) : Quaternion.identity;
         obj.transform.localScale = scale;
         obj.isStatic = true;
+
+        // Ceilings must never bake walkable NavMesh triangles on top of the dungeon roof
+        if (label.IndexOf("Ceiling", System.StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            NavMeshModifier ceilingMod = obj.AddComponent<NavMeshModifier>();
+            ceilingMod.ignoreFromBuild = true;
+        }
 
         Renderer rend = obj.GetComponent<Renderer>();
         if (rend != null)
@@ -1516,14 +1736,18 @@ public class DungeonBuilder : NetworkBehaviour
                     spawnPos += new Vector3(packOffset.x, 0f, packOffset.y);
                 }
 
-                // Snap precisely to the floor surface / NavMesh
-                if (NavMesh.SamplePosition(spawnPos, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                // Snap precisely to the room floor surface first, then nearby floor NavMesh
+                float targetFloorY = spawnPos.y;
+                if (BasicEnemyAI.TryFindFloorY(spawnPos, null, out float rayFloorY))
+                {
+                    targetFloorY = rayFloorY;
+                    spawnPos = new Vector3(spawnPos.x, targetFloorY, spawnPos.z);
+                }
+
+                if (NavMesh.SamplePosition(spawnPos, out NavMeshHit hit, 2.5f, NavMesh.AllAreas) &&
+                    Mathf.Abs(hit.position.y - targetFloorY) < 1.25f)
                 {
                     spawnPos = hit.position;
-                }
-                else if (Physics.Raycast(spawnPos + Vector3.up * 2f, Vector3.down, out RaycastHit rayHit, 10f, ~0, QueryTriggerInteraction.Ignore))
-                {
-                    spawnPos = new Vector3(spawnPos.x, rayHit.point.y, spawnPos.z);
                 }
 
                 GameObject prefabToSpawn = GetEnemyPrefabForArchetype(chosenData != null ? chosenData.enemyId : null);
@@ -1622,6 +1846,60 @@ public class DungeonBuilder : NetworkBehaviour
         }
     }
 
+    private void SpawnFoundItems()
+    {
+        if (!IsServer || foundItemSpawnPoints == null || foundItemSpawnPoints.Count == 0)
+        {
+            return;
+        }
+
+        ItemRegistry.Initialize();
+        for (int i = 0; i < foundItemSpawnPoints.Count; i++)
+        {
+            string itemId = i < foundItemSpawnIds.Count ? foundItemSpawnIds[i] : "rpg_rocket";
+            int count = i < foundItemSpawnCounts.Count ? foundItemSpawnCounts[i] : 1;
+            Vector3 spawnPos = foundItemSpawnPoints[i];
+            Quaternion spawnRot = i < foundItemSpawnRotations.Count ? foundItemSpawnRotations[i] : Quaternion.identity;
+
+            if (string.IsNullOrEmpty(itemId))
+            {
+                continue;
+            }
+
+            GameObject pickupObj = WorldItemPickup.SpawnPickup(itemId, Mathf.Max(1, count), spawnPos, Vector3.zero, -1, restInPlace: true);
+            if (pickupObj != null)
+            {
+                pickupObj.transform.rotation = spawnRot;
+            }
+        }
+
+        Debug.Log($"[DungeonBuilder] Spawned {foundItemSpawnPoints.Count} found item pickups in the dungeon.");
+    }
+
+    private Quaternion ResolveRoomExtractionRotation(DungeonRoom room, RoomLayoutData roomData)
+    {
+        if (room != null && roomData != null && roomData.doorways != null && roomData.doorways.Count > 0)
+        {
+            WallSide side = roomData.doorways[0].side;
+            Vector3 localDir = side switch
+            {
+                WallSide.North => Vector3.forward,
+                WallSide.South => Vector3.back,
+                WallSide.East => Vector3.right,
+                _ => Vector3.left
+            };
+
+            Vector3 worldDir = room.transform.TransformDirection(localDir);
+            worldDir.y = 0f;
+            if (worldDir.sqrMagnitude > 0.001f)
+            {
+                return Quaternion.LookRotation(worldDir.normalized, Vector3.up);
+            }
+        }
+
+        return room != null ? room.transform.rotation : Quaternion.identity;
+    }
+
     private void CreateExtractionPoint()
     {
         if (extractionPointObj != null)
@@ -1629,41 +1907,37 @@ public class DungeonBuilder : NetworkBehaviour
             return;
         }
 
-        CreateCustomExtractionPoint(new Vector3(26f, 0.1f, 0f));
+        CreateCustomExtractionPoint(new Vector3(26f, 0.1f, 0f), Quaternion.LookRotation(Vector3.left, Vector3.up));
     }
 
-    private void CreateCustomExtractionPoint(Vector3 pos)
+    private void CreateCustomExtractionPoint(Vector3 pos, Quaternion? rotation = null)
     {
+        Quaternion resolvedRot = rotation ?? Quaternion.identity;
+
         if (extractionPointObj != null)
         {
             extractionPointObj.transform.position = pos;
+            extractionPointObj.transform.rotation = resolvedRot;
+            extractionPointObj.transform.localScale = Vector3.one;
+            ExtractionPoint existingEp = extractionPointObj.GetComponent<ExtractionPoint>();
+            if (existingEp != null)
+            {
+                existingEp.EnsureContainmentEnclosure(true);
+            }
             return;
         }
 
-        extractionPointObj = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        extractionPointObj.name = "ExtractionPoint";
+        extractionPointObj = new GameObject("ExtractionPoint");
         if (dungeonRoot != null)
         {
             extractionPointObj.transform.SetParent(dungeonRoot.transform, false);
         }
         extractionPointObj.transform.position = pos;
-        extractionPointObj.transform.localRotation = Quaternion.identity;
-        extractionPointObj.transform.localScale = new Vector3(3f, 0.1f, 3f);
+        extractionPointObj.transform.rotation = resolvedRot;
+        extractionPointObj.transform.localScale = Vector3.one;
 
-        Renderer rend = extractionPointObj.GetComponent<Renderer>();
-        if (rend != null)
-        {
-            Color padColor = new Color(0.1f, 0.85f, 0.4f, 0.6f);
-            MaterialHelper.ApplyMaterial(rend, padColor);
-        }
-
-        Collider col = extractionPointObj.GetComponent<Collider>();
-        if (col != null)
-        {
-            col.isTrigger = true;
-        }
-
-        extractionPointObj.AddComponent<ExtractionPoint>();
+        ExtractionPoint ep = extractionPointObj.AddComponent<ExtractionPoint>();
+        ep.EnsureContainmentEnclosure(false);
     }
 
     // ── Round Reset ──────────────────────────────────────────────────────────
@@ -1673,6 +1947,10 @@ public class DungeonBuilder : NetworkBehaviour
         {
             return;
         }
+
+        WorldPickup.DespawnDungeonPickups();
+        PlacedLandmine.DespawnDungeonMines();
+        GrabbableObject.ResetDungeonGrabbables();
 
         for (int i = spawnedEnemies.Count - 1; i >= 0; i--)
         {
@@ -1715,6 +1993,7 @@ public class DungeonBuilder : NetworkBehaviour
 
         SpawnEnemies();
         SpawnModularFeatures();
+        SpawnFoundItems();
     }
 
     // ── Editor Helpers ───────────────────────────────────────────────────────
@@ -1757,6 +2036,7 @@ public class DungeonBuilder : NetworkBehaviour
         }
 
         SpawnEnemiesInEditor();
+        SpawnFoundItemsInEditor();
 
         if (navSurface != null)
         {
@@ -1851,7 +2131,7 @@ public class DungeonBuilder : NetworkBehaviour
                 enemyObj.transform.rotation = Quaternion.identity;
             }
 
-            string enemyNameId = chosenData != null ? chosenData.enemyId : (targetId ?? "basic_abnormality");
+            string enemyNameId = chosenData != null ? chosenData.enemyId : (!string.IsNullOrEmpty(targetId) ? targetId : GetDefaultSpawnArchetypeId());
             enemyObj.name = $"Enemy_{enemyNameId}";
 
             BasicEnemyAI ai = enemyObj.GetComponent<BasicEnemyAI>();
@@ -1862,6 +2142,45 @@ public class DungeonBuilder : NetworkBehaviour
         }
 
         Debug.Log($"[DungeonBuilder] Spawned {enemySpawnPoints.Count} monster previews in editor.");
+    }
+
+    private void SpawnFoundItemsInEditor()
+    {
+        if (foundItemSpawnPoints == null || foundItemSpawnPoints.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < foundItemSpawnPoints.Count; i++)
+        {
+            string itemId = i < foundItemSpawnIds.Count ? foundItemSpawnIds[i] : "rpg_rocket";
+            int count = i < foundItemSpawnCounts.Count ? foundItemSpawnCounts[i] : 1;
+            Vector3 spawnPos = foundItemSpawnPoints[i];
+            Quaternion spawnRot = i < foundItemSpawnRotations.Count ? foundItemSpawnRotations[i] : Quaternion.identity;
+
+            Transform parent = dungeonRoot != null ? dungeonRoot.transform : null;
+            if (dungeonRooms != null && dungeonRooms.Count > 0)
+            {
+                DungeonRoom closestRoom = FindClosestRoom(spawnPos, dungeonRooms.ToArray());
+                if (closestRoom != null)
+                {
+                    parent = closestRoom.transform;
+                }
+            }
+
+            GameObject marker = new GameObject($"ItemSpawn_{itemId}");
+            if (parent != null)
+            {
+                marker.transform.SetParent(parent, false);
+            }
+            marker.transform.position = spawnPos;
+            marker.transform.rotation = spawnRot;
+
+            WorldItemSpawner spawner = marker.AddComponent<WorldItemSpawner>();
+            spawner.Configure(itemId, count);
+        }
+
+        Debug.Log($"[DungeonBuilder] Spawned {foundItemSpawnPoints.Count} found item previews in editor.");
     }
 
     public void ClearDungeonInEditor()

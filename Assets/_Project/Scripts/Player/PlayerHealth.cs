@@ -183,6 +183,49 @@ public class PlayerHealth : NetworkBehaviour, IDamageable
         }
     }
 
+    /// <summary>
+    /// Server-side: Applies explosive blast damage and forceful ragdoll knockback (including rocket-jump/friendly fire).
+    /// </summary>
+    public void ApplyExplosionDamage(int damage, Vector3 launchImpulse, Vector3 spinTorque, float ragdollDuration)
+    {
+        if (!IsServer)
+        {
+            return;
+        }
+        if (IsDead.Value)
+        {
+            if (ragdollController != null)
+            {
+                ragdollController.TriggerRagdoll(launchImpulse, ragdollDuration, spinTorque);
+            }
+            return;
+        }
+
+        if (GameManager.Instance != null && GameManager.Instance.IsPlayerExtracted(OwnerClientId))
+        {
+            return;
+        }
+
+        damageCooldownTimer = damageCooldown;
+        CurrentHealth.Value -= damage;
+
+        if (CurrentHealth.Value <= 0)
+        {
+            CurrentHealth.Value = 0;
+            HandleDeath(launchImpulse, spinTorque);
+            return;
+        }
+
+        if (ragdollController != null)
+        {
+            ragdollController.TriggerRagdoll(launchImpulse, ragdollDuration, spinTorque);
+        }
+        else
+        {
+            ApplyFlinchPushClientRpc(launchImpulse);
+        }
+    }
+
     [Rpc(SendTo.ClientsAndHost)]
     private void ApplyFlinchPushClientRpc(Vector3 push)
     {
@@ -207,6 +250,11 @@ public class PlayerHealth : NetworkBehaviour, IDamageable
     }
 
     private void HandleDeath()
+    {
+        HandleDeath(Vector3.up * 8f, Vector3.zero);
+    }
+
+    private void HandleDeath(Vector3 deathImpulse, Vector3 spinTorque)
     {
         IsDead.Value = true;
         respawnTimer = respawnDelay;
@@ -240,7 +288,7 @@ public class PlayerHealth : NetworkBehaviour, IDamageable
         // Big death ragdoll
         if (ragdollController != null)
         {
-            ragdollController.TriggerRagdoll(Vector3.up * 8f, respawnDelay - 0.5f);
+            ragdollController.TriggerRagdoll(deathImpulse, respawnDelay - 0.5f, spinTorque);
         }
 
         // Notify GameManager to check if all players are now dead or extracted
@@ -254,6 +302,7 @@ public class PlayerHealth : NetworkBehaviour, IDamageable
     {
         IsDead.Value = false;
         CurrentHealth.Value = maxHealth;
+        damageCooldownTimer = 0f;
         transform.position = spawnPosition;
 
         if (ragdollController != null)
@@ -264,9 +313,15 @@ public class PlayerHealth : NetworkBehaviour, IDamageable
         Rigidbody rb = GetComponent<Rigidbody>();
         if (rb != null)
         {
+            rb.position = spawnPosition;
             rb.linearVelocity = Vector3.zero;
             rb.angularVelocity = Vector3.zero;
+            rb.freezeRotation = true;
         }
+
+        Physics.SyncTransforms();
+
+        ResetPlayerClientRpc(spawnPosition);
     }
 
     /// <summary>

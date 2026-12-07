@@ -7,7 +7,8 @@ public enum ItemType
     RangedWeapon = 1,
     Tool = 2,
     Consumable = 3,
-    Scrap = 4
+    Scrap = 4,
+    Ammo = 5
 }
 
 /// <summary>
@@ -36,6 +37,13 @@ public class ItemData : ScriptableObject
     [SerializeField] private float attackRecovery = 0.55f;
     [SerializeField] private float attackRange = 2.4f;
     [SerializeField] private float knockbackForce = 7f;
+
+    [Header("Explosion Settings")]
+    [SerializeField] private bool isExplosive = false;
+    [SerializeField] private float explosionRadius = 6.5f;
+    [SerializeField] private float explosionRagdollForce = 24f;
+    [SerializeField] private float explosionUpwardLift = 11f;
+    [SerializeField] private float explosionRagdollDuration = 3.2f;
 
     [Header("Shop Economy")]
     [SerializeField] private int buyPrice = 25;
@@ -172,6 +180,46 @@ public class ItemData : ScriptableObject
         }
     }
 
+    public bool IsExplosive
+    {
+        get
+        {
+            return isExplosive;
+        }
+    }
+
+    public float ExplosionRadius
+    {
+        get
+        {
+            return explosionRadius;
+        }
+    }
+
+    public float ExplosionRagdollForce
+    {
+        get
+        {
+            return explosionRagdollForce;
+        }
+    }
+
+    public float ExplosionUpwardLift
+    {
+        get
+        {
+            return explosionUpwardLift;
+        }
+    }
+
+    public float ExplosionRagdollDuration
+    {
+        get
+        {
+            return explosionRagdollDuration;
+        }
+    }
+
     public GameObject WorldPrefab
     {
         get
@@ -197,6 +245,15 @@ public class ItemData : ScriptableObject
     }
 
     /// <summary>
+    /// Assigns world and equipped visual prefabs for code-created or generated item definitions.
+    /// </summary>
+    public void SetWorldVisualPrefabs(GameObject world, GameObject equipped)
+    {
+        worldPrefab = world;
+        equippedPrefab = equipped;
+    }
+
+    /// <summary>
     /// Factory helper for creating runtime ItemData definitions in code without needing asset files.
     /// </summary>
     public static ItemData CreateRuntime(
@@ -212,7 +269,12 @@ public class ItemData : ScriptableObject
         int stack = 1,
         int price = 25,
         float windup = 0.25f,
-        float recovery = 0.55f)
+        float recovery = 0.55f,
+        bool explosive = false,
+        float blastRadius = 0f,
+        float blastRagdollForce = 0f,
+        float blastUpwardLift = 0f,
+        float blastRagdollDuration = 0f)
     {
         ItemData item = CreateInstance<ItemData>();
         item.hideFlags = HideFlags.DontSave;
@@ -224,6 +286,11 @@ public class ItemData : ScriptableObject
         item.attackCooldown = cooldown;
         item.attackRange = range;
         item.knockbackForce = knockback;
+        item.isExplosive = explosive;
+        item.explosionRadius = blastRadius;
+        item.explosionRagdollForce = blastRagdollForce;
+        item.explosionUpwardLift = blastUpwardLift;
+        item.explosionRagdollDuration = blastRagdollDuration;
         item.slotColor = color;
         item.maxStack = stack;
         item.buyPrice = price;

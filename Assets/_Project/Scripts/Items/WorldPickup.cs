@@ -30,6 +30,82 @@ public abstract class WorldPickup : NetworkBehaviour
     private static readonly List<WorldPickup> activePickups = new List<WorldPickup>();
     private static Texture2D promptTexture;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        activePickups.Clear();
+        FocusedPickup = null;
+        promptTexture = null;
+    }
+
+    /// <summary>
+    /// Server: Despawns/destroys all floor pickups (dropped items, enemy loot, coins, etc.)
+    /// inside the dungeon while preserving any pickups inside the staging LobbyArea.
+    /// </summary>
+    public static void DespawnDungeonPickups()
+    {
+        WorldPickup[] allPickups = FindObjectsByType<WorldPickup>(FindObjectsInactive.Include);
+        if (allPickups != null)
+        {
+            for (int i = 0; i < allPickups.Length; i++)
+            {
+                DespawnIfInDungeon(allPickups[i]);
+            }
+        }
+
+        for (int i = activePickups.Count - 1; i >= 0; i--)
+        {
+            if (i >= activePickups.Count)
+            {
+                continue;
+            }
+
+            WorldPickup pickup = activePickups[i];
+            if (pickup == null)
+            {
+                activePickups.RemoveAt(i);
+                continue;
+            }
+
+            DespawnIfInDungeon(pickup);
+        }
+    }
+
+    private static void DespawnIfInDungeon(WorldPickup pickup)
+    {
+        if (pickup == null)
+        {
+            return;
+        }
+
+        if (LobbyArea.Instance != null && LobbyArea.Instance.IsPointInsideLobby(pickup.transform.position))
+        {
+            return;
+        }
+
+        if (FocusedPickup == pickup)
+        {
+            FocusedPickup = null;
+        }
+
+        activePickups.Remove(pickup);
+
+        NetworkObject netObj = pickup.NetworkObject;
+        if (netObj == null)
+        {
+            netObj = pickup.GetComponent<NetworkObject>();
+        }
+
+        if (netObj != null && netObj.IsSpawned)
+        {
+            netObj.Despawn(true);
+        }
+        else
+        {
+            Destroy(pickup.gameObject);
+        }
+    }
+
     public override void OnNetworkSpawn()
     {
         if (!activePickups.Contains(this))
@@ -177,8 +253,10 @@ public abstract class WorldPickup : NetworkBehaviour
             }
         }
 
-        // 2. If direct ray didn't hit a pickup, try a spherecast (generous cone around crosshair)
-        if (targetedPickup == null)
+        ShopNPC.RefreshFocus(cam, playerTransform);
+
+        // 2. If direct ray didn't hit a pickup (and crosshair isn't directly on a ShopNPC), try a spherecast (generous cone around crosshair)
+        if (targetedPickup == null && ShopNPC.FocusedShopNPC == null)
         {
             RaycastHit[] sphereHits = Physics.SphereCastAll(aimRay, 0.25f, maxDistance, ~0, QueryTriggerInteraction.Collide);
             System.Array.Sort(sphereHits, (a, b) => a.distance.CompareTo(b.distance));
@@ -313,34 +391,33 @@ public abstract class WorldPickup : NetworkBehaviour
             {
                 fontSize = 12,
                 alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             tagStyle.normal.textColor = accentColor;
 
-            GUI.Label(new Rect(tagX - 90f, tagY - 12f, 180f, 24f), GetFloatingTagText(), tagStyle);
+            GUI.Label(new Rect(tagX - 140f, tagY - 12f, 280f, 24f), GetFloatingTagText(), tagStyle);
         }
 
         // 2. Centered HUD action prompt below crosshair
         string promptText = GetPromptText(localPlayer);
-        float promptW = Mathf.Max(260f, promptText.Length * 9.5f);
-        float promptH = 34f;
-        float promptX = (Screen.width - promptW) * 0.5f;
-        float promptY = Screen.height * 0.5f + 48f;
-
-        // Dark background box
-        DrawPromptRect(new Rect(promptX, promptY, promptW, promptH), new Color(0.06f, 0.08f, 0.12f, 0.92f));
-        // Accent top border
-        DrawPromptRect(new Rect(promptX - 1f, promptY - 1f, promptW + 2f, 2f), accentColor);
-
         GUIStyle promptStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 13,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = true
         };
         promptStyle.normal.textColor = canTake ? new Color(1f, 0.95f, 0.75f) : new Color(1f, 0.4f, 0.4f);
 
-        GUI.Label(new Rect(promptX, promptY, promptW, promptH), promptText, promptStyle);
+        Rect promptRect = GameHUD.ComputeCenteredBoxRect(promptText, promptStyle, 260f, Screen.height * 0.5f + 48f, 32f, 12f, 34f);
+
+        // Dark background box
+        DrawPromptRect(promptRect, new Color(0.06f, 0.08f, 0.12f, 0.92f));
+        // Accent top border
+        DrawPromptRect(new Rect(promptRect.x - 1f, promptRect.y - 1f, promptRect.width + 2f, 2f), accentColor);
+
+        GUI.Label(promptRect, promptText, promptStyle);
     }
 
     private static void DrawPromptRect(Rect rect, Color color)

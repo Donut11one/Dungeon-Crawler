@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1b2c3d4e5f60718293a4b5c6d7e8f03, type: 3}
+  m_Name: Item_RPG
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  itemId: rpg
+  displayName: RPG Launcher
+  description: Heavy single-shot shoulder-fired rocket launcher (1 rocket, no reload). Blasts nearby enemies and players into chaotic ragdolls.
+  itemType: 1
+  maxStack: 1
+  slotColor: {r: 1, g: 0.33, b: 0.1, a: 1}
+  icon: {fileID: 0}
+  damage: 500
+  attackCooldown: 2.2
+  attackWindup: 0.08
+  attackRecovery: 0.85
+  attackRange: 100
+  knockbackForce: 24
+  isExplosive: 1
+  explosionRadius: 7
+  explosionRagdollForce: 24
+  explosionUpwardLift: 11
+  explosionRagdollDuration: 4
+  buyPrice: 180
+  worldPrefab: {fileID: 1037386036067859385, guid: 73ce6ef54c214134183728f1eb3f7525, type: 3}
+  equippedPrefab: {fileID: 1037386036067859385, guid: 73ce6ef54c214134183728f1eb3f7525, type: 3}

@@ -34,6 +34,7 @@ public class InGameMenuUI : MonoBehaviour
 
     private static bool isBootingBack = false;
     private float copyFeedbackTimer = 0f;
+    private bool isSettingsOpen = false;
     private Texture2D boxTexture;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -120,7 +121,14 @@ public class InGameMenuUI : MonoBehaviour
                 return;
             }
 
-            ToggleMenu();
+            if (IsOpen && isSettingsOpen)
+            {
+                isSettingsOpen = false;
+            }
+            else
+            {
+                ToggleMenu();
+            }
         }
     }
 
@@ -129,11 +137,13 @@ public class InGameMenuUI : MonoBehaviour
         IsOpen = !IsOpen;
         if (IsOpen)
         {
+            isSettingsOpen = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
         }
         else
         {
+            isSettingsOpen = false;
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
         }
@@ -144,6 +154,7 @@ public class InGameMenuUI : MonoBehaviour
         if (IsOpen)
         {
             IsOpen = false;
+            isSettingsOpen = false;
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
         }
@@ -168,8 +179,8 @@ public class InGameMenuUI : MonoBehaviour
         DrawRect(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.72f));
 
         // 2. Menu Card
-        float cardW = 460f;
-        float cardH = 400f;
+        float cardW = Mathf.Clamp(Screen.width - 32f, 380f, 480f);
+        float cardH = 462f;
         float x = (Screen.width - cardW) * 0.5f;
         float y = (Screen.height - cardH) * 0.5f;
 
@@ -180,12 +191,37 @@ public class InGameMenuUI : MonoBehaviour
         // Top Accent stripe
         DrawRect(new Rect(x, y, cardW, 4f), new Color(0.2f, 0.85f, 1f));
 
+        if (isSettingsOpen)
+        {
+            GUIStyle settingsTitleStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 20,
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold
+            };
+            settingsTitleStyle.normal.textColor = new Color(0.25f, 0.88f, 1f);
+            GUI.Label(new Rect(x, y + 16f, cardW, 26f), "SYSTEM SETTINGS", settingsTitleStyle);
+
+            DrawRect(new Rect(x + 20f, y + 52f, cardW - 40f, 1.5f), new Color(0.25f, 0.35f, 0.45f, 0.8f));
+
+            GameSettings.DrawSettingsControls(new Rect(x + 30f, y + 70f, cardW - 60f, cardH - 140f));
+
+            GUI.backgroundColor = new Color(0.2f, 0.7f, 0.9f);
+            if (GUI.Button(new Rect(x + 30f, y + cardH - 54f, cardW - 60f, 36f), "BACK [ESC]"))
+            {
+                isSettingsOpen = false;
+            }
+            GUI.backgroundColor = Color.white;
+            return;
+        }
+
         // Title Header
         GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 20,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         titleStyle.normal.textColor = new Color(0.25f, 0.88f, 1f);
         GUI.Label(new Rect(x, y + 12f, cardW, 26f), "EXPEDITION PAUSED", titleStyle);
@@ -199,7 +235,8 @@ public class InGameMenuUI : MonoBehaviour
         {
             fontSize = 11,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         subStyle.normal.textColor = roleColor;
         GUI.Label(new Rect(x, y + 38f, cardW, 18f), roleText, subStyle);
@@ -263,7 +300,8 @@ public class InGameMenuUI : MonoBehaviour
         GUIStyle statStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 12,
-            alignment = TextAnchor.MiddleCenter
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = false
         };
         statStyle.normal.textColor = new Color(0.85f, 0.90f, 0.95f);
         GUI.Label(new Rect(x + 25f, statsY + 40f, cardW - 50f, 22f), $"SQUAD SIZE: {playerCount}/4 CONTRACTORS", statStyle);
@@ -272,7 +310,8 @@ public class InGameMenuUI : MonoBehaviour
         {
             fontSize = 12,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         econStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
         GUI.Label(new Rect(x + 25f, statsY + 66f, cardW - 50f, 22f), $"FUNDS: ${credits}  |  QUOTA: ${qProg}/${qTarg} ({days}D)", econStyle);
@@ -292,12 +331,20 @@ public class InGameMenuUI : MonoBehaviour
             ToggleMenu();
         }
 
-        // Button 2: Leave Lobby / Disconnect
-        btnY += 46f;
+        // Button 2: Settings
+        btnY += 44f;
+        GUI.backgroundColor = new Color(0.25f, 0.45f, 0.62f);
+        if (GUI.Button(new Rect(btnX, btnY, btnW, 36f), "SETTINGS"))
+        {
+            isSettingsOpen = true;
+        }
+
+        // Button 3: Leave Lobby / Disconnect
+        btnY += 44f;
         if (isHost)
         {
             GUI.backgroundColor = new Color(0.95f, 0.55f, 0.15f);
-            if (GUI.Button(new Rect(btnX, btnY, btnW, 36f), "END SESSION & RETURN TO MENU"))
+            if (GUI.Button(new Rect(btnX, btnY, btnW, 36f), "END SESSION & RETURN TO MAIN MENU"))
             {
                 LeaveOrEndSession();
             }
@@ -305,18 +352,18 @@ public class InGameMenuUI : MonoBehaviour
         else
         {
             GUI.backgroundColor = new Color(0.9f, 0.45f, 0.15f);
-            if (GUI.Button(new Rect(btnX, btnY, btnW, 36f), "LEAVE LOBBY & RETURN TO MENU"))
+            if (GUI.Button(new Rect(btnX, btnY, btnW, 36f), "LEAVE LOBBY & RETURN TO MAIN MENU"))
             {
                 LeaveOrEndSession();
             }
         }
 
-        // Button 3: Quit to Desktop
-        btnY += 46f;
+        // Button 4: Quit to Desktop
+        btnY += 44f;
         GUI.backgroundColor = new Color(0.85f, 0.25f, 0.25f);
-        if (GUI.Button(new Rect(btnX, btnY, btnW, 36f), "QUIT TO DESKTOP"))
+        if (GUI.Button(new Rect(btnX, btnY, btnW, 36f), "EXIT GAME"))
         {
-            Application.Quit();
+            QuitGame();
         }
 
         GUI.backgroundColor = Color.white;
@@ -325,13 +372,16 @@ public class InGameMenuUI : MonoBehaviour
         GUIStyle hintStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
-            alignment = TextAnchor.MiddleCenter
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true
         };
         hintStyle.normal.textColor = new Color(0.55f, 0.65f, 0.75f);
         string hintText = isHost
             ? "Ending session as Host will safely boot all contractors back to the main menu."
             : "Leaving will disconnect you from the current squad and return you to the main menu.";
-        GUI.Label(new Rect(x + 20f, y + cardH - 32f, cardW - 40f, 24f), hintText, hintStyle);
+        float hintW = cardW - 40f;
+        float hintH = GameHUD.MeasureWrappedHeight(hintText, hintStyle, hintW, 24f, 6f);
+        GUI.Label(new Rect(x + 20f, y + cardH - hintH - 8f, hintW, hintH), hintText, hintStyle);
     }
 
     private void LeaveOrEndSession()
@@ -392,6 +442,34 @@ public class InGameMenuUI : MonoBehaviour
         Scene active = SceneManager.GetActiveScene();
         string sceneName = !string.IsNullOrEmpty(active.name) ? active.name : "DemoScene";
         SceneManager.LoadScene(sceneName);
+    }
+
+    /// <summary>
+    /// Cleanly shuts down active network sessions and exits the application
+    /// (or stops Play Mode when running inside the Unity Editor).
+    /// </summary>
+    public static void QuitGame()
+    {
+        Debug.Log("[InGameMenuUI] Exiting game cleanly.");
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
+        RelayManager.ResetStaticState();
+
+        if (NetworkManager.Singleton != null)
+        {
+            if (NetworkManager.Singleton.IsListening || NetworkManager.Singleton.IsClient || NetworkManager.Singleton.IsServer)
+            {
+                NetworkManager.Singleton.Shutdown();
+            }
+        }
+
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
     }
 
     private void InitTexture()

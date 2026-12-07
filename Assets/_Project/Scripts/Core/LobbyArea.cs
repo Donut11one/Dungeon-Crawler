@@ -12,8 +12,13 @@ public class LobbyArea : NetworkBehaviour
 {
     public static LobbyArea Instance { get; private set; }
 
+    public const float DefaultLobbyElevationY = 80f;
+    public static readonly Vector3 DefaultLobbyCenter = new Vector3(0f, DefaultLobbyElevationY, -80f);
+
     [Header("Lobby Placement")]
-    [SerializeField] private Vector3 lobbyCenter = new Vector3(0f, 0f, -80f);
+    [SerializeField] private Vector3 lobbyCenter = new Vector3(0f, DefaultLobbyElevationY, -80f);
+    [SerializeField, Tooltip("Minimum world Y elevation enforced so the starting bunker stays clear above extended dungeon maps (overrides older serialized y=0 scene values).")]
+    private float minimumElevationY = DefaultLobbyElevationY;
     [SerializeField] private float roomWidth = 16f;
     [SerializeField] private float roomDepth = 12f;
     [SerializeField] private float wallHeight = 4f;
@@ -24,6 +29,13 @@ public class LobbyArea : NetworkBehaviour
     [SerializeField] private Color wallColor = new Color(0.38f, 0.40f, 0.44f);
     [SerializeField] private Color ceilingColor = new Color(0.22f, 0.23f, 0.25f);
     [SerializeField] private Color elevatorColor = new Color(0.15f, 0.85f, 1.0f);
+
+    [Header("Bunker Lighting")]
+    [SerializeField] private Color bunkerLightColor = new Color(1.0f, 0.95f, 0.86f);
+    [SerializeField] private float ceilingFixtureIntensity = 9.5f;
+    [SerializeField] private float ceilingFixtureRange = 20f;
+    [SerializeField] private float bunkerFillIntensity = 7.0f;
+    [SerializeField] private float bunkerFillRange = 22f;
 
     [Header("Ready System")]
     public NetworkVariable<int> ReadyCount = new NetworkVariable<int>(
@@ -57,11 +69,26 @@ public class LobbyArea : NetworkBehaviour
         }
         Instance = this;
 
+        EnsureMinimumElevation();
         SetupSpawnPoints();
+    }
+
+    private void OnValidate()
+    {
+        EnsureMinimumElevation();
+    }
+
+    private void EnsureMinimumElevation()
+    {
+        if (lobbyCenter.y < minimumElevationY)
+        {
+            lobbyCenter.y = minimumElevationY;
+        }
     }
 
     private void SetupSpawnPoints()
     {
+        EnsureMinimumElevation();
         lobbySpawnPoints.Clear();
         lobbySpawnPoints.Add(lobbyCenter + new Vector3(-3f, 1f, -2f));
         lobbySpawnPoints.Add(lobbyCenter + new Vector3( 3f, 1f, -2f));
@@ -181,6 +208,9 @@ public class LobbyArea : NetworkBehaviour
             return;
         }
 
+        EnsureMinimumElevation();
+        SetupSpawnPoints();
+
         lobbyRoot = new GameObject("LobbyArea");
         Transform root = lobbyRoot.transform;
 
@@ -265,23 +295,58 @@ public class LobbyArea : NetworkBehaviour
             new Color(0.1f, 0.6f, 0.9f));
         sign.GetComponent<Collider>().enabled = false;
 
-        // Overhead bunker ceiling lighting
-        FacilityLightFixture.CreateFixture(
-            root,
-            "BunkerLight_North",
-            lobbyCenter + new Vector3(0f, wallHeight - 0.12f, 3.5f),
-            Quaternion.identity,
-            FacilityLightType.WarmIncandescent,
-            LightFlickerMode.Steady
-        );
-        FacilityLightFixture.CreateFixture(
-            root,
-            "BunkerLight_South",
-            lobbyCenter + new Vector3(0f, wallHeight - 0.12f, -3.5f),
-            Quaternion.identity,
-            FacilityLightType.WarmIncandescent,
-            LightFlickerMode.Steady
-        );
+        // Overhead bunker ceiling lighting (2x2 industrial fixtures + 360-degree fill lights)
+        Vector3[] fixtureOffsets =
+        {
+            new Vector3(-3.8f, wallHeight - 0.12f, 2.8f),
+            new Vector3( 3.8f, wallHeight - 0.12f, 2.8f),
+            new Vector3(-3.8f, wallHeight - 0.12f, -2.6f),
+            new Vector3( 3.8f, wallHeight - 0.12f, -2.6f)
+        };
+
+        for (int i = 0; i < fixtureOffsets.Length; i++)
+        {
+            GameObject fixtureObj = FacilityLightFixture.CreateFixture(
+                root,
+                $"BunkerLight_{i + 1}",
+                lobbyCenter + fixtureOffsets[i],
+                Quaternion.identity,
+                FacilityLightType.FluorescentCeiling,
+                LightFlickerMode.Steady
+            );
+
+            FacilityLightFixture fixture = fixtureObj.GetComponent<FacilityLightFixture>();
+            if (fixture != null)
+            {
+                fixture.Initialize(
+                    FacilityLightType.FluorescentCeiling,
+                    LightFlickerMode.Steady,
+                    ceilingFixtureIntensity,
+                    ceilingFixtureRange,
+                    bunkerLightColor
+                );
+            }
+        }
+
+        // Omnidirectional shadowless bounce fill lights so ceiling, walls, lockers, and corners stay clearly visible
+        CreateBunkerPointLight(root, "BunkerFillLight_North", lobbyCenter + new Vector3(0f, wallHeight - 1.0f, 2.4f), bunkerLightColor, bunkerFillIntensity, bunkerFillRange);
+        CreateBunkerPointLight(root, "BunkerFillLight_South", lobbyCenter + new Vector3(0f, wallHeight - 1.0f, -2.4f), bunkerLightColor, bunkerFillIntensity, bunkerFillRange);
+        CreateBunkerPointLight(root, "BunkerFillLight_West", lobbyCenter + new Vector3(-roomWidth * 0.5f + 2.2f, wallHeight - 1.3f, 0f), bunkerLightColor, bunkerFillIntensity * 0.65f, bunkerFillRange * 0.8f);
+        CreateBunkerPointLight(root, "BunkerFillLight_East", lobbyCenter + new Vector3(roomWidth * 0.5f - 2.2f, wallHeight - 1.3f, 0f), bunkerLightColor, bunkerFillIntensity * 0.65f, bunkerFillRange * 0.8f);
+    }
+
+    private void CreateBunkerPointLight(Transform parent, string lightName, Vector3 worldPos, Color color, float intensity, float range)
+    {
+        GameObject lightObj = new GameObject(lightName);
+        lightObj.transform.SetParent(parent, false);
+        lightObj.transform.position = worldPos;
+
+        Light pointLight = lightObj.AddComponent<Light>();
+        pointLight.type = LightType.Point;
+        pointLight.color = color;
+        pointLight.intensity = intensity;
+        pointLight.range = range;
+        pointLight.shadows = LightShadows.None;
     }
 
     private void BuildDiveElevator(Transform root)
@@ -310,6 +375,9 @@ public class LobbyArea : NetworkBehaviour
         // Attach the elevator trigger logic
         elevatorPad.AddComponent<LobbyDiveTrigger>();
 
+        // Cyan pad glow light so the dive elevator stands out clearly
+        CreateBunkerPointLight(root, "ElevatorPadLight", elevatorPos + new Vector3(0f, 1.4f, 0f), new Color(0.35f, 0.90f, 1.0f), 3.6f, 10f);
+
         // Overhead elevator sign
         Vector3 signPos = elevatorPos + new Vector3(0f, wallHeight - 0.6f, 0f);
         GameObject signObj = CreatePrimitive(root, "ElevatorSign",
@@ -321,10 +389,11 @@ public class LobbyArea : NetworkBehaviour
 
     private void BuildShopAlcove(Transform root)
     {
-        float southZ = lobbyCenter.z - roomDepth * 0.5f; // -86f
+        float baseY = lobbyCenter.y;
+        float southZ = lobbyCenter.z - roomDepth * 0.5f;
 
         // 1. Shop Counter
-        Vector3 counterPos = new Vector3(lobbyCenter.x, 0.5f, southZ + 1.4f);
+        Vector3 counterPos = new Vector3(lobbyCenter.x, baseY + 0.5f, southZ + 1.4f);
         CreatePrimitive(root, "ShopCounter_Base",
             counterPos,
             new Vector3(3.8f, 1.0f, 0.8f),
@@ -344,39 +413,39 @@ public class LobbyArea : NetworkBehaviour
 
         // 2. Framing Pillars & Canopy
         CreatePrimitive(root, "ShopPillar_L",
-            new Vector3(lobbyCenter.x - 2.0f, 1.8f, southZ + 1.4f),
+            new Vector3(lobbyCenter.x - 2.0f, baseY + 1.8f, southZ + 1.4f),
             new Vector3(0.35f, 3.6f, 0.8f),
             new Color(0.22f, 0.25f, 0.28f));
 
         CreatePrimitive(root, "ShopPillar_R",
-            new Vector3(lobbyCenter.x + 2.0f, 1.8f, southZ + 1.4f),
+            new Vector3(lobbyCenter.x + 2.0f, baseY + 1.8f, southZ + 1.4f),
             new Vector3(0.35f, 3.6f, 0.8f),
             new Color(0.22f, 0.25f, 0.28f));
 
         CreatePrimitive(root, "ShopCanopy",
-            new Vector3(lobbyCenter.x, 3.6f, southZ + 1.0f),
+            new Vector3(lobbyCenter.x, baseY + 3.6f, southZ + 1.0f),
             new Vector3(4.4f, 0.25f, 1.6f),
             new Color(0.20f, 0.22f, 0.25f));
 
         // 3. Back Shelves against South wall
         CreatePrimitive(root, "ShopShelves_Back",
-            new Vector3(lobbyCenter.x, 1.8f, southZ + 0.35f),
+            new Vector3(lobbyCenter.x, baseY + 1.8f, southZ + 0.35f),
             new Vector3(3.6f, 3.2f, 0.4f),
             new Color(0.18f, 0.19f, 0.22f));
 
         // Weapon crate props on shelf
         CreatePrimitive(root, "ShopCrate_1",
-            new Vector3(lobbyCenter.x - 1.0f, 1.4f, southZ + 0.55f),
+            new Vector3(lobbyCenter.x - 1.0f, baseY + 1.4f, southZ + 0.55f),
             new Vector3(0.8f, 0.5f, 0.6f),
             new Color(0.45f, 0.35f, 0.2f));
 
         CreatePrimitive(root, "ShopCrate_2",
-            new Vector3(lobbyCenter.x + 1.0f, 1.4f, southZ + 0.55f),
+            new Vector3(lobbyCenter.x + 1.0f, baseY + 1.4f, southZ + 0.55f),
             new Vector3(0.9f, 0.4f, 0.5f),
             new Color(0.3f, 0.45f, 0.3f));
 
         // 4. Overhead Illuminated Sign
-        Vector3 signPos = new Vector3(lobbyCenter.x, 3.3f, southZ + 1.85f);
+        Vector3 signPos = new Vector3(lobbyCenter.x, baseY + 3.3f, southZ + 1.85f);
         GameObject signObj = CreatePrimitive(root, "ArmorySign",
             signPos,
             new Vector3(4.0f, 0.6f, 0.1f),
@@ -384,17 +453,10 @@ public class LobbyArea : NetworkBehaviour
         signObj.GetComponent<Collider>().enabled = false;
 
         // 5. Warm Point Light on shop
-        GameObject lightObj = new GameObject("ShopLight");
-        lightObj.transform.parent = root;
-        lightObj.transform.position = new Vector3(lobbyCenter.x, 2.9f, southZ + 1.4f);
-        Light pointLight = lightObj.AddComponent<Light>();
-        pointLight.type = LightType.Point;
-        pointLight.color = new Color(1.0f, 0.88f, 0.68f);
-        pointLight.range = 8.5f;
-        pointLight.intensity = 2.2f;
+        CreateBunkerPointLight(root, "ShopLight", new Vector3(lobbyCenter.x, baseY + 2.9f, southZ + 1.55f), new Color(1.0f, 0.90f, 0.72f), 4.5f, 12.0f);
 
         // 6. Quartermaster Vendor NPC Model
-        Vector3 npcPos = new Vector3(lobbyCenter.x, 0f, southZ + 0.75f);
+        Vector3 npcPos = new Vector3(lobbyCenter.x, baseY, southZ + 0.75f);
         GameObject npcObj = new GameObject("QuartermasterKnox");
         npcObj.transform.parent = root;
         npcObj.transform.position = npcPos;
@@ -465,6 +527,67 @@ public class LobbyArea : NetworkBehaviour
         }
 
         return obj;
+    }
+
+    /// <summary>
+    /// Returns true if the given world-space position lies inside the staging lobby bunker bounds.
+    /// </summary>
+    public bool IsPointInsideLobby(Vector3 worldPos)
+    {
+        float halfW = (roomWidth * 0.5f) + wallThickness + 0.5f;
+        float halfD = (roomDepth * 0.5f) + wallThickness + 0.5f;
+        float minY = lobbyCenter.y - 2.0f;
+        float maxY = lobbyCenter.y + wallHeight + 2.0f;
+
+        return Mathf.Abs(worldPos.x - lobbyCenter.x) <= halfW
+            && Mathf.Abs(worldPos.z - lobbyCenter.z) <= halfD
+            && worldPos.y >= minY
+            && worldPos.y <= maxY;
+    }
+
+    /// <summary>
+    /// Finds a clean, non-overlapping floor spot in the staging bunker in front of the Armory Shop
+    /// to deposit scrap/items rescued from the extraction zone.
+    /// </summary>
+    public Vector3 GetLootReturnPoint(List<Vector3> occupiedPositions)
+    {
+        // Grid spans in front of the Armory Shop counter (z ~ -82.4 to -79.8) cleanly clear of walls/dive pad
+        const int cols = 6;
+        const int maxSlots = 36;
+        const float spacingX = 0.85f;
+        const float spacingZ = 0.72f;
+
+        for (int idx = 0; idx < maxSlots; idx++)
+        {
+            int col = idx % cols;
+            int row = idx / cols;
+
+            float xOffset = (col - (cols - 1) * 0.5f) * spacingX;
+            float zOffset = -2.4f + row * spacingZ;
+            Vector3 candidate = lobbyCenter + new Vector3(xOffset, 0.55f, zOffset);
+
+            bool crowded = false;
+            if (occupiedPositions != null)
+            {
+                for (int j = 0; j < occupiedPositions.Count; j++)
+                {
+                    Vector2 deltaXZ = new Vector2(occupiedPositions[j].x - candidate.x, occupiedPositions[j].z - candidate.z);
+                    if (deltaXZ.sqrMagnitude < 0.25f)
+                    {
+                        crowded = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!crowded)
+            {
+                return candidate;
+            }
+        }
+
+        int fallbackIdx = occupiedPositions != null ? occupiedPositions.Count : 0;
+        return lobbyCenter + new Vector3(((fallbackIdx % 5) - 2) * 0.6f, 0.75f, -1.6f);
     }
 
     /// <summary>

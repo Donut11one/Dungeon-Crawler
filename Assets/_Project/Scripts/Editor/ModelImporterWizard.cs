@@ -19,6 +19,7 @@ public class ModelImporterWizard : EditorWindow
     private const string ModelsRoot = "Assets/_Project/Art/Models";
     private const string PrefabsItemsRoot = "Assets/_Project/Prefabs/Items";
     private const string PrefabsEntitiesRoot = "Assets/_Project/Prefabs/Entities";
+    private const string PrefabsEntitiesCollidersRoot = "Assets/_Project/Prefabs/Entities/Colliders";
     private const string ScriptableObjectsItemsRoot = "Assets/_Project/ScriptableObjects/Items";
 
     private static readonly string[] SupportedModelExtensions = new string[]
@@ -61,13 +62,6 @@ public class ModelImporterWizard : EditorWindow
 
     public static readonly EnemyArchetypeConfig[] StandardEnemyArchetypes = new EnemyArchetypeConfig[]
     {
-        new EnemyArchetypeConfig
-        {
-            archetypeId = "basic_abnormality",
-            displayName = "Containment Abnormality",
-            candidatePrefabFileNames = new string[] { "EnemyPrefab.prefab", "Enemy_ContainmentAbnormality.prefab" },
-            icon = "👹"
-        },
         new EnemyArchetypeConfig
         {
             archetypeId = "flesh_brute",
@@ -310,7 +304,7 @@ public class ModelImporterWizard : EditorWindow
                     menu.AddItem(new GUIContent($"{cfg.icon} {cfg.displayName} ({cfg.archetypeId})"), false, () => CreateDedicatedMonsterPrefab(modelAsset, cfg.archetypeId, cfg.displayName.Replace(" ", "")));
                 }
                 menu.AddSeparator("");
-                menu.AddItem(new GUIContent($"➕ Custom ({modelAsset.name})"), false, () => CreateDedicatedMonsterPrefab(modelAsset, "basic_abnormality", modelAsset.name.Replace(" ", "_")));
+                menu.AddItem(new GUIContent($"➕ Custom ({modelAsset.name})"), false, () => CreateDedicatedMonsterPrefab(modelAsset, "flesh_brute", modelAsset.name.Replace(" ", "_")));
                 menu.ShowAsContext();
             }
 
@@ -792,7 +786,7 @@ public class ModelImporterWizard : EditorWindow
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log("[ModelImporterWizard] All 5 standard enemy archetype prefabs verified and registered in Netcode NetworkPrefabs!");
+        Debug.Log($"[ModelImporterWizard] All {StandardEnemyArchetypes.Length} standard enemy archetype prefabs verified and registered in Netcode NetworkPrefabs!");
     }
 
     private List<string> FindAllModelPaths(bool searchAll)
@@ -1008,9 +1002,11 @@ public class ModelImporterWizard : EditorWindow
                 }
             }
 
+            PrepareRootForColliderBake(root);
             Debug.Log($"[ModelImporterWizard] Successfully attached '{modelAsset.name}' to PlayerPrefab under Body!");
         }
 
+        BakeAndPersistColliderForPrefabAsset(playerPrefabPath, forceRebuild: true);
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
 
@@ -1039,7 +1035,18 @@ public class ModelImporterWizard : EditorWindow
 
         if (string.IsNullOrEmpty(enemyPrefabPath))
         {
-            enemyPrefabPath = $"{PrefabsEntitiesRoot}/EnemyPrefab.prefab";
+            enemyPrefabPath = $"{PrefabsEntitiesRoot}/Enemy_FleshBrute.prefab";
+        }
+
+        if (Path.GetFileName(enemyPrefabPath) == "EnemyPrefab.prefab")
+        {
+            EditorUtility.DisplayDialog(
+                "Base Enemy Prefab Selected",
+                "EnemyPrefab.prefab is kept model-less as the shared base for enemy Prefab Variants.\n\n" +
+                "Please attach the model to a specific variant (e.g. Enemy_FleshBrute.prefab) or use 'New Prefab' instead.",
+                "OK"
+            );
+            return;
         }
 
         if (AssetDatabase.LoadAssetAtPath<GameObject>(enemyPrefabPath) == null)
@@ -1136,9 +1143,11 @@ public class ModelImporterWizard : EditorWindow
                 }
             }
 
+            PrepareRootForColliderBake(root);
             Debug.Log($"[ModelImporterWizard] Successfully attached '{modelAsset.name}' to '{Path.GetFileName(enemyPrefabPath)}' under Body!");
         }
 
+        BakeAndPersistColliderForPrefabAsset(enemyPrefabPath, forceRebuild: true);
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
 
@@ -1231,6 +1240,8 @@ public class ModelImporterWizard : EditorWindow
             }
         }
 
+        PrepareRootForColliderBake(instance);
+
         bool success;
         GameObject saved = PrefabUtility.SaveAsPrefabAsset(instance, targetPrefabPath, out success);
         DestroyImmediate(instance);
@@ -1238,6 +1249,7 @@ public class ModelImporterWizard : EditorWindow
         if (success && saved != null)
         {
             RegisterInNetworkPrefabs(saved);
+            BakeAndPersistColliderForPrefabAsset(targetPrefabPath, forceRebuild: true);
             Debug.Log($"[ModelImporterWizard] Created dedicated Monster Prefab at '{targetPrefabPath}' for archetype '{enemyArchetypeId}'!");
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -1352,6 +1364,609 @@ public class ModelImporterWizard : EditorWindow
         }
     }
 
+    [MenuItem("Tools/Dungeon Crawler/Rebuild All Character Colliders")]
+    public static void RebuildAllCharacterCollidersMenu()
+    {
+        if (!Directory.Exists(PrefabsEntitiesRoot))
+        {
+            return;
+        }
+
+        string[] prefabFiles = Directory.GetFiles(PrefabsEntitiesRoot, "*.prefab");
+        int updated = 0;
+
+        for (int i = 0; i < prefabFiles.Length; i++)
+        {
+            string relPath = prefabFiles[i].Replace('\\', '/');
+            if (BakeAndPersistColliderForPrefabAsset(relPath, forceRebuild: true))
+            {
+                updated++;
+            }
+        }
+
+        AssetDatabase.SaveAssets();
+        AssetDatabase.Refresh();
+        Debug.Log($"[ModelImporterWizard] Rebuilt and persisted fitted character MeshColliders on {updated} prefabs.");
+    }
+
+    internal static void EnsureAllEntityPrefabCollidersBuilt()
+    {
+        if (!Directory.Exists(PrefabsEntitiesRoot))
+        {
+            return;
+        }
+
+        string[] prefabFiles = Directory.GetFiles(PrefabsEntitiesRoot, "*.prefab");
+        int bakedCount = 0;
+
+        for (int i = 0; i < prefabFiles.Length; i++)
+        {
+            string relPath = prefabFiles[i].Replace('\\', '/');
+            if (BakeAndPersistColliderForPrefabAsset(relPath, forceRebuild: false))
+            {
+                bakedCount++;
+            }
+        }
+
+        if (bakedCount > 0)
+        {
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log($"[ModelImporterWizard] Auto-baked persisted fitted character colliders for {bakedCount} entity prefab(s).");
+        }
+    }
+
+    private static bool BakeAndPersistColliderForPrefabAsset(string prefabPath, bool forceRebuild)
+    {
+        if (string.IsNullOrEmpty(prefabPath) || !File.Exists(prefabPath))
+        {
+            return false;
+        }
+
+        GameObject prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        if (prefabAsset == null)
+        {
+            return false;
+        }
+
+        if (prefabAsset.GetComponent<PlayerController>() == null && prefabAsset.GetComponent<EnemyHealth>() == null)
+        {
+            return false;
+        }
+
+        CharacterMeshCollider existingColGen = prefabAsset.GetComponent<CharacterMeshCollider>();
+        if (existingColGen != null && existingColGen.LockManualColliders)
+        {
+            return false;
+        }
+
+        if (!forceRebuild)
+        {
+            UnityEditor.SceneManagement.PrefabStage activeStage =
+                UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage();
+            if (activeStage != null &&
+                string.Equals(activeStage.assetPath, prefabPath, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (prefabAsset.GetComponent<CapsuleCollider>() != null ||
+                prefabAsset.GetComponent<BoxCollider>() != null ||
+                prefabAsset.GetComponent<SphereCollider>() != null)
+            {
+                return false;
+            }
+
+            if (existingColGen != null && existingColGen.HasManualRootOrBodyColliders())
+            {
+                return false;
+            }
+
+            if (existingColGen == null)
+            {
+                Collider[] existingCols = prefabAsset.GetComponentsInChildren<Collider>(true);
+                for (int i = 0; i < existingCols.Length; i++)
+                {
+                    if (existingCols[i] != null && !existingCols[i].isTrigger)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        Transform assetBodyRoot = prefabAsset.transform.Find("Body");
+        if (assetBodyRoot == null)
+        {
+            assetBodyRoot = prefabAsset.transform;
+        }
+
+        bool hasBodyRenderer = CharacterMeshCollider.HasAnyBodyRenderer(assetBodyRoot);
+        if (!hasBodyRenderer)
+        {
+            bool needsCleanup = prefabAsset.GetComponent<CapsuleCollider>() != null
+                || prefabAsset.GetComponent<MeshCollider>() != null
+                || prefabAsset.transform.Find(CharacterMeshCollider.ContainerName) != null
+                || prefabAsset.GetComponent<CharacterMeshCollider>() == null;
+
+            if (!needsCleanup)
+            {
+                return false;
+            }
+
+            using (var scope = new PrefabUtility.EditPrefabContentsScope(prefabPath))
+            {
+                GameObject root = scope.prefabContentsRoot;
+                if (root != null)
+                {
+                    PrepareRootForColliderBake(root);
+                }
+            }
+
+            return true;
+        }
+
+        bool isPlayerPrefab = prefabAsset.GetComponent<PlayerController>() != null;
+
+        if (!forceRebuild && IsPersistedColliderValid(prefabAsset))
+        {
+            return false;
+        }
+
+        List<CharacterMeshCollider.GeneratedPartData> generatedParts =
+            GenerateFittedPartMeshesFromPrefabPath(prefabPath, isPlayerPrefab);
+        if (generatedParts == null || generatedParts.Count == 0)
+        {
+            return false;
+        }
+
+        string prefabName = Path.GetFileNameWithoutExtension(prefabPath);
+        if (!PersistPartMeshesToAssetFolder(prefabName, generatedParts, out List<Mesh> persistedMeshes, out List<string> persistedNames))
+        {
+            return false;
+        }
+
+        PhysicsMaterial smoothMat = GetOrCreateSmoothPhysicsMaterial();
+        AssetDatabase.SaveAssets();
+
+        using (var scope = new PrefabUtility.EditPrefabContentsScope(prefabPath))
+        {
+            GameObject root = scope.prefabContentsRoot;
+            if (root == null)
+            {
+                return false;
+            }
+
+            PopulateColliderPartsContainer(root, persistedMeshes, persistedNames, smoothMat);
+        }
+
+        return true;
+    }
+
+    internal static bool BakeCollidersIntoTarget(GameObject targetGo)
+    {
+        if (targetGo == null)
+        {
+            return false;
+        }
+
+        UnityEditor.SceneManagement.PrefabStage stage =
+            UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(targetGo);
+        if (stage != null && stage.prefabContentsRoot != null && !string.IsNullOrEmpty(stage.assetPath))
+        {
+            GameObject stageRoot = stage.prefabContentsRoot;
+            string prefabPath = stage.assetPath;
+            string prefabName = Path.GetFileNameWithoutExtension(prefabPath);
+            bool isPlayer = stageRoot.GetComponent<PlayerController>() != null;
+
+            List<CharacterMeshCollider.GeneratedPartData> generatedParts =
+                GenerateFittedPartMeshesFromPrefabPath(prefabPath, isPlayer);
+            if (generatedParts == null || generatedParts.Count == 0)
+            {
+                return false;
+            }
+
+            if (!PersistPartMeshesToAssetFolder(prefabName, generatedParts, out List<Mesh> persistedMeshes, out List<string> persistedNames))
+            {
+                return false;
+            }
+
+            PhysicsMaterial smoothMat = GetOrCreateSmoothPhysicsMaterial();
+            AssetDatabase.SaveAssets();
+            PopulateColliderPartsContainer(stageRoot, persistedMeshes, persistedNames, smoothMat);
+            EditorUtility.SetDirty(stageRoot);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(stage.scene);
+            return true;
+        }
+
+        string assetPath = AssetDatabase.GetAssetPath(targetGo);
+        if (string.IsNullOrEmpty(assetPath))
+        {
+            assetPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(targetGo);
+        }
+
+        if (string.IsNullOrEmpty(assetPath))
+        {
+            return false;
+        }
+
+        bool baked = BakeAndPersistColliderForPrefabAsset(assetPath, forceRebuild: true);
+        if (baked)
+        {
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+        return baked;
+    }
+
+    private static List<CharacterMeshCollider.GeneratedPartData> GenerateFittedPartMeshesFromPrefabPath(
+        string prefabPath,
+        bool excludeUpperLimbColliders)
+    {
+        GameObject tempRoot = PrefabUtility.LoadPrefabContents(prefabPath);
+        if (tempRoot == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            tempRoot.transform.position = Vector3.zero;
+            tempRoot.transform.rotation = Quaternion.identity;
+            tempRoot.transform.localScale = Vector3.one;
+
+            RemoveAllColliderContainers(tempRoot);
+
+            SkinnedMeshRenderer[] tempSkins = tempRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            for (int i = 0; i < tempSkins.Length; i++)
+            {
+                if (tempSkins[i] != null)
+                {
+                    tempSkins[i].updateWhenOffscreen = true;
+                }
+            }
+
+            Transform tempBodyRoot = tempRoot.transform.Find("Body");
+            if (tempBodyRoot == null)
+            {
+                tempBodyRoot = tempRoot.transform;
+            }
+
+            SampleMatchingIdlePoseIfApplicable(tempBodyRoot);
+
+            return CharacterMeshCollider.GenerateFittedPartMeshes(
+                tempRoot.transform,
+                tempBodyRoot,
+                HideFlags.None,
+                excludeUpperLimbColliders
+            );
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(tempRoot);
+        }
+    }
+
+    private static bool PersistPartMeshesToAssetFolder(
+        string prefabName,
+        List<CharacterMeshCollider.GeneratedPartData> generatedParts,
+        out List<Mesh> persistedMeshes,
+        out List<string> persistedNames)
+    {
+        persistedMeshes = new List<Mesh>(generatedParts.Count);
+        persistedNames = new List<string>(generatedParts.Count);
+
+        string colliderFolder = $"{PrefabsEntitiesCollidersRoot}/{prefabName}";
+        EnsureDirectory(PrefabsEntitiesCollidersRoot);
+        EnsureDirectory(colliderFolder);
+
+        string[] oldAssets = Directory.GetFiles(colliderFolder, "*.asset");
+        for (int i = 0; i < oldAssets.Length; i++)
+        {
+            string oldAssetPath = oldAssets[i].Replace('\\', '/');
+            AssetDatabase.DeleteAsset(oldAssetPath);
+        }
+
+        for (int i = 0; i < generatedParts.Count; i++)
+        {
+            CharacterMeshCollider.GeneratedPartData part = generatedParts[i];
+            if (part == null || part.Mesh == null)
+            {
+                continue;
+            }
+
+            string hullAssetPath = $"{colliderFolder}/Hull_{i:D2}.asset";
+            part.Mesh.name = $"Hull_{i:D2}";
+            AssetDatabase.CreateAsset(part.Mesh, hullAssetPath);
+
+            Mesh loadedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(hullAssetPath);
+            persistedMeshes.Add(loadedMesh != null ? loadedMesh : part.Mesh);
+            persistedNames.Add(string.IsNullOrEmpty(part.PartName) ? $"Hull_{i:D2}" : part.PartName);
+        }
+
+        return persistedMeshes.Count > 0;
+    }
+
+    private static void PopulateColliderPartsContainer(
+        GameObject root,
+        List<Mesh> persistedMeshes,
+        List<string> persistedNames,
+        PhysicsMaterial smoothMat)
+    {
+        CharacterMeshCollider colGen = PrepareRootForColliderBake(root);
+
+        GameObject containerGo = new GameObject(CharacterMeshCollider.ContainerName);
+        containerGo.layer = root.layer;
+        containerGo.transform.SetParent(root.transform, false);
+        containerGo.transform.localPosition = Vector3.zero;
+        containerGo.transform.localRotation = Quaternion.identity;
+        containerGo.transform.localScale = Vector3.one;
+
+        List<MeshCollider> createdColliders = new List<MeshCollider>(persistedMeshes.Count);
+        for (int i = 0; i < persistedMeshes.Count; i++)
+        {
+            GameObject partGo = new GameObject(persistedNames[i]);
+            partGo.layer = root.layer;
+            partGo.transform.SetParent(containerGo.transform, false);
+            partGo.transform.localPosition = Vector3.zero;
+            partGo.transform.localRotation = Quaternion.identity;
+            partGo.transform.localScale = Vector3.one;
+
+            MeshCollider mc = partGo.AddComponent<MeshCollider>();
+            mc.sharedMesh = persistedMeshes[i];
+            mc.convex = true;
+            mc.isTrigger = false;
+            mc.sharedMaterial = smoothMat;
+            createdColliders.Add(mc);
+        }
+
+        if (colGen != null)
+        {
+            colGen.TryAdoptSerializedParts();
+        }
+
+        for (int i = 0; i < createdColliders.Count; i++)
+        {
+            if (createdColliders[i] != null)
+            {
+                createdColliders[i].sharedMaterial = smoothMat;
+            }
+        }
+    }
+
+    private static bool IsPersistedColliderValid(GameObject prefabAsset)
+    {
+        if (prefabAsset == null)
+        {
+            return false;
+        }
+
+        if (prefabAsset.GetComponent<CapsuleCollider>() != null || prefabAsset.GetComponent<MeshCollider>() != null)
+        {
+            return false;
+        }
+
+        if (prefabAsset.GetComponent<CharacterMeshCollider>() == null)
+        {
+            return false;
+        }
+
+        Transform container = prefabAsset.transform.Find(CharacterMeshCollider.ContainerName);
+        if (container == null)
+        {
+            return false;
+        }
+
+        Transform[] allTransforms = prefabAsset.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < allTransforms.Length; i++)
+        {
+            Transform tr = allTransforms[i];
+            if (tr != null && tr.name == CharacterMeshCollider.ContainerName && tr != container)
+            {
+                return false;
+            }
+        }
+
+        MeshCollider[] mcs = container.GetComponentsInChildren<MeshCollider>(true);
+        if (mcs == null || mcs.Length == 0)
+        {
+            Collider[] anyContainerCols = container.GetComponentsInChildren<Collider>(true);
+            return anyContainerCols != null && anyContainerCols.Length > 0;
+        }
+
+        bool isPlayerPrefab = prefabAsset.GetComponent<PlayerController>() != null;
+
+        for (int i = 0; i < mcs.Length; i++)
+        {
+            MeshCollider mc = mcs[i];
+            if (mc == null || mc.sharedMesh == null || !AssetDatabase.Contains(mc.sharedMesh) || mc.sharedMesh.vertexCount < 4)
+            {
+                return false;
+            }
+
+            if (isPlayerPrefab && CharacterMeshCollider.IsUpperLimbPartName(mc.gameObject.name))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static CharacterMeshCollider PrepareRootForColliderBake(GameObject root)
+    {
+        if (root == null)
+        {
+            return null;
+        }
+
+        CapsuleCollider[] capsules = root.GetComponents<CapsuleCollider>();
+        for (int i = 0; i < capsules.Length; i++)
+        {
+            if (capsules[i] != null)
+            {
+                DestroyImmediate(capsules[i]);
+            }
+        }
+
+        MeshCollider[] rootMeshCols = root.GetComponents<MeshCollider>();
+        for (int i = 0; i < rootMeshCols.Length; i++)
+        {
+            if (rootMeshCols[i] != null)
+            {
+                DestroyImmediate(rootMeshCols[i]);
+            }
+        }
+
+        RemoveAllColliderContainers(root);
+
+        CharacterMeshCollider colGen = root.GetComponent<CharacterMeshCollider>();
+        if (colGen == null)
+        {
+            colGen = root.AddComponent<CharacterMeshCollider>();
+        }
+
+        colGen.SetExcludeUpperLimbColliders(root.GetComponent<PlayerController>() != null);
+
+        return colGen;
+    }
+
+    private static void RemoveAllColliderContainers(GameObject root)
+    {
+        if (root == null)
+        {
+            return;
+        }
+
+        Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+        List<GameObject> toDestroy = new List<GameObject>();
+
+        for (int i = 0; i < transforms.Length; i++)
+        {
+            Transform tr = transforms[i];
+            if (tr != null && tr.name == CharacterMeshCollider.ContainerName)
+            {
+                if (PrefabUtility.GetCorrespondingObjectFromSource(tr.gameObject) == null)
+                {
+                    toDestroy.Add(tr.gameObject);
+                }
+            }
+        }
+
+        for (int i = 0; i < toDestroy.Count; i++)
+        {
+            if (toDestroy[i] != null)
+            {
+                DestroyImmediate(toDestroy[i]);
+            }
+        }
+    }
+
+    private static void SampleMatchingIdlePoseIfApplicable(Transform bodyRoot)
+    {
+        if (bodyRoot == null)
+        {
+            return;
+        }
+
+        SkinnedMeshRenderer[] skins = bodyRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        if (skins == null || skins.Length == 0)
+        {
+            return;
+        }
+
+        Animator anim = bodyRoot.GetComponentInChildren<Animator>(true);
+        if (anim == null || anim.runtimeAnimatorController == null)
+        {
+            return;
+        }
+
+        AnimationClip[] clips = anim.runtimeAnimatorController.animationClips;
+        if (clips == null || clips.Length == 0)
+        {
+            return;
+        }
+
+        AnimationClip idleClip = null;
+        for (int i = 0; i < clips.Length; i++)
+        {
+            AnimationClip clip = clips[i];
+            if (clip != null && clip.name.ToLowerInvariant().Contains("idle"))
+            {
+                idleClip = clip;
+                break;
+            }
+        }
+
+        if (idleClip == null)
+        {
+            return;
+        }
+
+        bool isMatchingPose = false;
+        if (idleClip.isHumanMotion && anim.isHuman && anim.avatar != null && anim.avatar.isValid)
+        {
+            isMatchingPose = true;
+        }
+        else
+        {
+            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(idleClip);
+            int matchedTransforms = 0;
+            HashSet<string> countedPaths = new HashSet<string>();
+
+            for (int i = 0; i < bindings.Length; i++)
+            {
+                string path = bindings[i].path;
+                if (string.IsNullOrEmpty(path) || countedPaths.Contains(path))
+                {
+                    continue;
+                }
+
+                if (anim.transform.Find(path) != null)
+                {
+                    countedPaths.Add(path);
+                    matchedTransforms++;
+                    if (matchedTransforms >= 2)
+                    {
+                        isMatchingPose = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (isMatchingPose)
+        {
+            idleClip.SampleAnimation(anim.gameObject, 0f);
+        }
+    }
+
+    private static PhysicsMaterial GetOrCreateSmoothPhysicsMaterial()
+    {
+        PhysicsMaterial existing = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>("Assets/_Project/Art/Materials/PlayerPhysicsMaterial.physicMaterial");
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        string fallbackPath = $"{PrefabsEntitiesCollidersRoot}/CharacterSmooth.physicsMaterial";
+        existing = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(fallbackPath);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        EnsureDirectory(PrefabsEntitiesCollidersRoot);
+        PhysicsMaterial mat = new PhysicsMaterial("CharacterSmooth");
+        mat.dynamicFriction = 0f;
+        mat.staticFriction = 0f;
+        mat.bounciness = 0f;
+        mat.frictionCombine = PhysicsMaterialCombine.Minimum;
+        mat.bounceCombine = PhysicsMaterialCombine.Minimum;
+        AssetDatabase.CreateAsset(mat, fallbackPath);
+        return AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(fallbackPath) ?? mat;
+    }
+
     public static void RegisterInNetworkPrefabs(GameObject prefab)
     {
         if (prefab == null)
@@ -1399,6 +2014,103 @@ public class ModelImporterWizard : EditorWindow
         if (!Directory.Exists(relativePath))
         {
             Directory.CreateDirectory(relativePath);
+        }
+    }
+}
+
+[InitializeOnLoad]
+internal static class CharacterColliderAutoBaker
+{
+    private const string ColliderBakeSessionKey = "CharacterCollidersBaked_v5";
+
+    static CharacterColliderAutoBaker()
+    {
+        EditorApplication.delayCall += RunOncePerSession;
+    }
+
+    private static void RunOncePerSession()
+    {
+        if (SessionState.GetBool(ColliderBakeSessionKey, false))
+        {
+            return;
+        }
+
+        SessionState.SetBool(ColliderBakeSessionKey, true);
+        ModelImporterWizard.EnsureAllEntityPrefabCollidersBuilt();
+    }
+}
+
+[CustomEditor(typeof(CharacterMeshCollider))]
+internal sealed class CharacterMeshColliderEditor : UnityEditor.Editor
+{
+    public override void OnInspectorGUI()
+    {
+        DrawDefaultInspector();
+
+        CharacterMeshCollider colGen = target as CharacterMeshCollider;
+        if (colGen == null)
+        {
+            return;
+        }
+
+        Transform container = colGen.transform.Find(CharacterMeshCollider.ContainerName);
+        int validHullCount = 0;
+        int missingMeshCount = 0;
+        if (container != null)
+        {
+            MeshCollider[] mcs = container.GetComponentsInChildren<MeshCollider>(true);
+            for (int i = 0; i < mcs.Length; i++)
+            {
+                if (mcs[i] == null)
+                {
+                    continue;
+                }
+
+                if (mcs[i].sharedMesh != null)
+                {
+                    validHullCount++;
+                }
+                else
+                {
+                    missingMeshCount++;
+                }
+            }
+        }
+
+        EditorGUILayout.Space(8);
+
+        if (missingMeshCount > 0)
+        {
+            EditorGUILayout.HelpBox(
+                $"Found {missingMeshCount} MeshCollider(s) under {CharacterMeshCollider.ContainerName} with no Mesh assigned. Click 'Bake / Restore Persistent Colliders' below to rebuild and save clean hull assets.",
+                MessageType.Warning
+            );
+        }
+        else if (container == null || (validHullCount == 0 && !colGen.HasManualRootOrBodyColliders()))
+        {
+            EditorGUILayout.HelpBox(
+                $"{CharacterMeshCollider.ContainerName} has no active collider parts. Click 'Bake / Restore Persistent Colliders' to generate fitted hulls, OR add your own Collider and enable 'Lock Manual Colliders'.",
+                MessageType.Info
+            );
+        }
+        else
+        {
+            EditorGUILayout.HelpBox(
+                "To customize or delete colliders and ensure they save: edit PlayerPrefab in Prefab Mode, enable 'Lock Manual Colliders' above (or add your own Capsule/Box/MeshCollider), edit children under 'CharacterColliderParts', and save (Ctrl+S).",
+                MessageType.Info
+            );
+        }
+
+        if (GUILayout.Button("Bake / Restore Persistent Colliders"))
+        {
+            if (ModelImporterWizard.BakeCollidersIntoTarget(colGen.gameObject))
+            {
+                Debug.Log($"[ModelImporterWizard] Baked persistent fitted colliders for '{colGen.gameObject.name}'.");
+            }
+            else
+            {
+                Debug.LogWarning($"[ModelImporterWizard] Could not bake colliders for '{colGen.gameObject.name}'. Open the prefab asset directly or ensure Body has a valid mesh.");
+            }
         }
     }
 }

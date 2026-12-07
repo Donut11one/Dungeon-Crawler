@@ -177,12 +177,19 @@ public class PlayerAttack : NetworkBehaviour
                 return;
             }
 
-            // 2. Usable utility tools (Flashlight beam toggle)
-            if (equipped.Type == ItemType.Tool && equipped.ItemId == "flashlight")
+            // 2. Usable utility tools (Flashlight beam toggle & Land Mine placement)
+            if (equipped.Type == ItemType.Tool)
             {
-                inventory.UseSelectedItem();
-                useCooldownTimer = 0.25f;
-                totalCooldown = 0.25f;
+                if (equipped.ItemId == "flashlight" && inventory.UseSelectedItem())
+                {
+                    useCooldownTimer = 0.25f;
+                    totalCooldown = 0.25f;
+                }
+                else if (equipped.ItemId == PlacedLandmine.LandmineItemId && inventory.UseSelectedItem())
+                {
+                    useCooldownTimer = equipped.AttackCooldown;
+                    totalCooldown = equipped.AttackCooldown;
+                }
                 return;
             }
         }

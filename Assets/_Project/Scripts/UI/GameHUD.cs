@@ -14,7 +14,12 @@ public class GameHUD : MonoBehaviour
     {
         public int bankedAmount;
         public int totalBank;
+        public int carriedScrapValue;
+        public int carriedItemCount;
     }
+
+    private int roundOverPadLootCount = 0;
+    private int roundOverPadLootValue = 0;
 
     private GUIStyle timerStyle;
     private GUIStyle healthStyle;
@@ -30,6 +35,41 @@ public class GameHUD : MonoBehaviour
     private bool stylesInitialized;
     private Texture2D solidTexture;
     private bool isRoundOverSummaryActive = false;
+
+    /// <summary>
+    /// Measures the exact wrapped pixel height needed for a string rendered inside maxWidth,
+    /// preventing 2-line strings from getting sliced vertically inside fixed-height IMGUI Rects.
+    /// </summary>
+    public static float MeasureWrappedHeight(string text, GUIStyle style, float maxWidth, float minHeight = 18f, float paddingY = 4f)
+    {
+        if (style == null)
+        {
+            return minHeight;
+        }
+
+        float measured = style.CalcHeight(new GUIContent(text ?? string.Empty), Mathf.Max(24f, maxWidth)) + paddingY;
+        return Mathf.Max(minHeight, measured);
+    }
+
+    /// <summary>
+    /// Computes an exact centered Rect for an IMGUI prompt/banner that scales horizontally up to maxWidth
+    /// and expands vertically if the text wraps onto multiple lines.
+    /// </summary>
+    public static Rect ComputeCenteredBoxRect(string text, GUIStyle style, float minWidth, float topY, float paddingX = 28f, float paddingY = 12f, float minHeight = 34f)
+    {
+        float maxAvailableW = Mathf.Max(minWidth, Screen.width - 40f);
+        bool prevWrap = style.wordWrap;
+        style.wordWrap = false;
+        float singleLineW = style.CalcSize(new GUIContent(text ?? string.Empty)).x + paddingX;
+        style.wordWrap = true;
+
+        float boxW = Mathf.Clamp(singleLineW, minWidth, maxAvailableW);
+        float textH = style.CalcHeight(new GUIContent(text ?? string.Empty), Mathf.Max(24f, boxW - paddingX * 0.5f));
+        float boxH = Mathf.Max(minHeight, textH + paddingY);
+        style.wordWrap = prevWrap;
+
+        return new Rect((Screen.width - boxW) * 0.5f, topY, boxW, boxH);
+    }
 
     // Quota celebration banner state
     private static float quotaCelebrationTimer = 0f;
@@ -88,7 +128,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 36,
             alignment = TextAnchor.UpperCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         timerStyle.normal.textColor = Color.white;
 
@@ -96,7 +137,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 24,
             alignment = TextAnchor.LowerLeft,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         healthStyle.normal.textColor = Color.green;
 
@@ -104,7 +146,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 18,
             alignment = TextAnchor.MiddleLeft,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         moneyStyle.normal.textColor = new Color(1f, 0.85f, 0f); // Gold
 
@@ -112,28 +155,32 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 48,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = true
         };
 
         subStateStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 26,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = true
         };
         subStateStyle.normal.textColor = new Color(1f, 0.85f, 0f);
 
         infoStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 14,
-            alignment = TextAnchor.LowerRight
+            alignment = TextAnchor.LowerRight,
+            wordWrap = false
         };
         infoStyle.normal.textColor = Color.gray;
 
         crosshairStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 24,
-            alignment = TextAnchor.MiddleCenter
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = false
         };
         crosshairStyle.normal.textColor = Color.white;
 
@@ -141,7 +188,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 17,
             alignment = TextAnchor.MiddleLeft,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         scoreBoardStyle.normal.textColor = Color.white;
 
@@ -149,7 +197,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 32,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = true
         };
         extractedBannerStyle.normal.textColor = new Color(0.2f, 1f, 0.2f);
 
@@ -157,7 +206,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 12,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         healthBarTextStyle.normal.textColor = Color.white;
 
@@ -165,7 +215,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 10,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         enemyBarTextStyle.normal.textColor = Color.white;
 
@@ -190,6 +241,8 @@ public class GameHUD : MonoBehaviour
     {
         isRoundOverSummaryActive = false;
         extractedThisRound.Clear();
+        roundOverPadLootCount = 0;
+        roundOverPadLootValue = 0;
         if (InGameMenuUI.Instance == null || !InGameMenuUI.Instance.IsOpen)
         {
             Cursor.lockState = CursorLockMode.Locked;
@@ -198,14 +251,25 @@ public class GameHUD : MonoBehaviour
     }
 
     /// <summary>
+    /// Stores the count and scrap value of floor items placed inside the extraction zone returned to the bunker.
+    /// </summary>
+    public void SetRoundOverPadLoot(int itemCount, int scrapValue)
+    {
+        roundOverPadLootCount = Mathf.Max(0, itemCount);
+        roundOverPadLootValue = Mathf.Max(0, scrapValue);
+    }
+
+    /// <summary>
     /// Called by GameManager RPC when a player successfully extracts.
     /// </summary>
-    public void RegisterExtraction(ulong clientId, int bankedAmount, int totalBank)
+    public void RegisterExtraction(ulong clientId, int bankedAmount, int totalBank, int carriedScrapValue = 0, int carriedItemCount = 0)
     {
         extractedThisRound[clientId] = new ExtractedRecord
         {
             bankedAmount = bankedAmount,
-            totalBank = totalBank
+            totalBank = totalBank,
+            carriedScrapValue = carriedScrapValue,
+            carriedItemCount = carriedItemCount
         };
     }
 
@@ -265,11 +329,12 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 26,
             alignment = TextAnchor.UpperCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         lobbyTitleStyle.normal.textColor = new Color(0.15f, 0.85f, 1f);
 
-        Rect titleRect = new Rect(0f, 20f, Screen.width, 32f);
+        Rect titleRect = new Rect(0f, 18f, Screen.width, 38f);
         GUI.Label(titleRect, "STAGING BUNKER // CONTRACTOR BASECAMP", lobbyTitleStyle);
 
         int ready = 0;
@@ -296,12 +361,13 @@ public class GameHUD : MonoBehaviour
             {
                 fontSize = 26,
                 alignment = TextAnchor.UpperCenter,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             countdownStyle.normal.textColor = new Color(0.2f, 1f, 0.3f);
 
             int sec = Mathf.CeilToInt(countdown);
-            Rect countRect = new Rect(0f, 55f, Screen.width, 35f);
+            Rect countRect = new Rect(0f, 55f, Screen.width, 38f);
             GUI.Label(countRect, $"ALL SQUAD MEMBERS READY! DIVING IN {sec}s...", countdownStyle);
         }
         else
@@ -310,22 +376,27 @@ public class GameHUD : MonoBehaviour
             {
                 fontSize = 18,
                 alignment = TextAnchor.UpperCenter,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             subStyle.normal.textColor = (ready >= total && total > 0) ? Color.green : new Color(1f, 0.85f, 0.2f);
 
-            Rect statusRect = new Rect(0f, 55f, Screen.width, 28f);
+            Rect statusRect = new Rect(0f, 55f, Screen.width, 30f);
             GUI.Label(statusRect, $"EXPEDITION READY: {ready} / {total} CONTRACTORS AGREED", subStyle);
 
             GUIStyle hintStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 14,
-                alignment = TextAnchor.UpperCenter
+                alignment = TextAnchor.UpperCenter,
+                wordWrap = true
             };
             hintStyle.normal.textColor = new Color(0.85f, 0.85f, 0.85f, 0.8f);
 
-            Rect hintRect = new Rect(0f, 85f, Screen.width, 22f);
-            GUI.Label(hintRect, "Both contractors must step on the ELEVATOR PLATFORM or press [F] to agree", hintStyle);
+            float hintW = Mathf.Max(280f, Screen.width - 80f);
+            string hintText = "Both contractors must step on the ELEVATOR PLATFORM or press [F] to agree";
+            float hintH = MeasureWrappedHeight(hintText, hintStyle, hintW, 24f, 4f);
+            Rect hintRect = new Rect((Screen.width - hintW) * 0.5f, 84f, hintW, hintH);
+            GUI.Label(hintRect, hintText, hintStyle);
         }
 
         // Ready toggle button
@@ -363,18 +434,58 @@ public class GameHUD : MonoBehaviour
             {
                 fontSize = 13,
                 alignment = TextAnchor.MiddleRight,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             codeStyle.normal.textColor = new Color(0.2f, 0.85f, 1f);
-            GUI.Label(new Rect(Screen.width - 260f, 15f, 240f, 22f), $"RELAY CODE: {RelayManager.CurrentJoinCode}", codeStyle);
+            GUI.Label(new Rect(Screen.width - 300f, 15f, 280f, 24f), $"RELAY CODE: {RelayManager.CurrentJoinCode}", codeStyle);
 
-            if (GUI.Button(new Rect(Screen.width - 150f, 38f, 130f, 22f), "COPY JOIN CODE"))
+            if (GUI.Button(new Rect(Screen.width - 150f, 40f, 130f, 22f), "COPY JOIN CODE"))
             {
                 GUIUtility.systemCopyBuffer = RelayManager.CurrentJoinCode;
             }
         }
     }
 
+    private float GetControlsHintHeight()
+    {
+        GUIStyle hintStyle = new GUIStyle(GUI.skin.label)
+        {
+            fontSize = 12,
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true
+        };
+        float hintW = Mathf.Max(220f, Screen.width - 80f);
+        string text = GetControlsHintText();
+        return MeasureWrappedHeight(text, hintStyle, hintW, 22f, 4f);
+    }
+
+    private static string GetControlsHintText()
+    {
+        if (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameManager.GameState.Lobby)
+        {
+            return "[WASD] Move  |  [Space] Jump  |  [TAB] Swap Hands  |  [1/2] Select  [Q] Drop  |  [L-Click] Use Right  |  [E] Interact  |  [F] Ready";
+        }
+        return "[WASD] Move  |  [Space] Jump  |  [TAB] Swap Hands  |  [1/2] Select  [Q] Drop  |  [L-Click] Use Right  |  [R] Reload RPG  |  [E] Grab  |  [R-Click] Throw";
+    }
+
+    private void DrawAboveHotbarStatus(string text, Color textColor, int fontSize, float bottomAnchorY)
+    {
+        GUIStyle statusStyle = new GUIStyle(GUI.skin.label)
+        {
+            fontSize = fontSize,
+            alignment = TextAnchor.MiddleCenter,
+            fontStyle = FontStyle.Bold,
+            wordWrap = true
+        };
+        statusStyle.normal.textColor = textColor;
+
+        float maxW = Mathf.Clamp(Screen.width - 40f, 260f, 820f);
+        float labelH = MeasureWrappedHeight(text, statusStyle, maxW, 20f, 4f);
+        float labelX = (Screen.width - maxW) * 0.5f;
+        float labelY = bottomAnchorY - labelH;
+        GUI.Label(new Rect(labelX, labelY, maxW, labelH), text, statusStyle);
+    }
 
     private void DrawHotbar()
     {
@@ -390,7 +501,8 @@ public class GameHUD : MonoBehaviour
         float totalWidth = slotW * 2f + centerGap;
 
         float startX = (Screen.width - totalWidth) * 0.5f;
-        float startY = Screen.height - 96f;
+        float hintH = GetControlsHintHeight();
+        float startY = Mathf.Min(Screen.height - 96f, Screen.height - hintH - slotH - 12f);
 
         int selectedDropSlot = inventory.SelectedSlotIndex.Value;
 
@@ -401,130 +513,106 @@ public class GameHUD : MonoBehaviour
         Color activeColor = activeItem != null ? activeItem.SlotColor : new Color(0.75f, 0.75f, 0.75f);
 
         PlayerRangedCombat rangedCombat = FindLocalPlayerRangedCombat();
-        if (activeItem != null && activeItem.Type == ItemType.RangedWeapon && rangedCombat != null)
+        bool canDualHandReload = rangedCombat != null && rangedCombat.CanReloadRpgWithHeldRocket();
+
+        if (rangedCombat != null && rangedCombat.IsReloading)
         {
-            if (rangedCombat.IsReloading)
-            {
-                float barW = 160f;
-                float barH = 5f;
-                float barX = (Screen.width - barW) * 0.5f;
-                float barY = startY - 26f;
-                float fillPct = rangedCombat.ReloadProgress;
+            float barW = 160f;
+            float barH = 5f;
+            float barX = (Screen.width - barW) * 0.5f;
+            float barY = startY - 12f;
+            float fillPct = rangedCombat.ReloadProgress;
 
-                DrawSolidRect(new Rect(barX - 1f, barY - 1f, barW + 2f, barH + 2f), new Color(0.05f, 0.05f, 0.05f, 0.85f));
-                DrawSolidRect(new Rect(barX, barY, barW, barH), new Color(0.2f, 0.2f, 0.2f, 0.65f));
-                DrawSolidRect(new Rect(barX, barY, barW * fillPct, barH), new Color(1f, 0.85f, 0.2f));
+            DrawSolidRect(new Rect(barX - 1f, barY - 1f, barW + 2f, barH + 2f), new Color(0.05f, 0.05f, 0.05f, 0.85f));
+            DrawSolidRect(new Rect(barX, barY, barW, barH), new Color(0.2f, 0.2f, 0.2f, 0.65f));
+            DrawSolidRect(new Rect(barX, barY, barW * fillPct, barH), new Color(1f, 0.85f, 0.2f));
 
-                GUIStyle reloadStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 11,
-                    alignment = TextAnchor.MiddleCenter,
-                    fontStyle = FontStyle.Bold
-                };
-                reloadStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
-                GUI.Label(new Rect(barX - 50f, barY - 16f, barW + 100f, 16f), $"[ RELOADING... {Mathf.RoundToInt(fillPct * 100f)}% ]", reloadStyle);
-            }
-            else if (rangedCombat.CurrentAmmo == 0)
+            DrawAboveHotbarStatus($"[ LOADING ROCKET INTO RPG... {Mathf.RoundToInt(fillPct * 100f)}% ]", new Color(1f, 0.85f, 0.2f), 11, barY - 2f);
+        }
+        else if (activeItem != null && activeItem.Type == ItemType.RangedWeapon && rangedCombat != null)
+        {
+            if (rangedCombat.CurrentAmmo == 0)
             {
-                GUIStyle emptyStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 12,
-                    alignment = TextAnchor.MiddleCenter,
-                    fontStyle = FontStyle.Bold
-                };
-                emptyStyle.normal.textColor = new Color(1f, 0.25f, 0.25f);
-                GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  -  EMPTY! PRESS 'R' TO RELOAD ]", emptyStyle);
+                string emptyPrompt = canDualHandReload
+                    ? $"[ {activeName}  -  EXPENDED  |  PRESS [R] TO LOAD ROCKET ]"
+                    : $"[ {activeName}  -  EXPENDED (NEED ROCKET IN OTHER HAND) ]";
+                Color promptColor = canDualHandReload ? new Color(1f, 0.82f, 0.25f) : new Color(1f, 0.25f, 0.25f);
+                DrawAboveHotbarStatus(emptyPrompt, promptColor, 12, startY - 4f);
             }
             else
             {
-                GUIStyle activeItemStyle = new GUIStyle(GUI.skin.label)
+                string ammoLabel;
+                if (activeItem.ItemId == "rpg")
                 {
-                    fontSize = 12,
-                    alignment = TextAnchor.MiddleCenter,
-                    fontStyle = FontStyle.Bold
-                };
-                activeItemStyle.normal.textColor = activeColor;
-                GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  |  AMMO: {rangedCombat.CurrentAmmo}/{rangedCombat.MaxAmmo}  (R: Reload) ]", activeItemStyle);
+                    ammoLabel = rangedCombat.IsInLobby
+                        ? $"[ {activeName}  |  AMMO: INFINITE (LOBBY)  •  1 Shot in Dungeon ]"
+                        : $"[ {activeName}  |  AMMO: {rangedCombat.CurrentAmmo}/{rangedCombat.MaxAmmo} ]";
+                }
+                else
+                {
+                    ammoLabel = $"[ {activeName}  |  AMMO: {rangedCombat.CurrentAmmo}/{rangedCombat.MaxAmmo} ]";
+                }
+                DrawAboveHotbarStatus(ammoLabel, activeColor, 12, startY - 4f);
             }
+        }
+        else if (activeItem != null && activeItem.ItemId == "rpg_rocket")
+        {
+            string rocketPrompt = canDualHandReload
+                ? $"[ {activeName}  |  PRESS [R] OR [L-CLICK] TO LOAD RPG ]"
+                : $"[ {activeName}  |  HOLD EXPENDED RPG IN OTHER HAND TO RELOAD ]";
+            Color rocketColor = canDualHandReload ? new Color(0.35f, 1f, 0.55f) : activeColor;
+            DrawAboveHotbarStatus(rocketPrompt, rocketColor, 12, startY - 4f);
         }
         else if (activeItem != null && activeItem.Type == ItemType.Consumable)
         {
-            GUIStyle activeItemStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
-            };
-            activeItemStyle.normal.textColor = activeColor;
-            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  |  [L-Click] Heal +50 HP ]", activeItemStyle);
+            DrawAboveHotbarStatus($"[ {activeName}  |  [L-Click] Heal +50 HP ]", activeColor, 12, startY - 4f);
         }
         else if (activeItem != null && activeItem.ItemId == "flashlight")
         {
-            GUIStyle activeItemStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
-            };
-            activeItemStyle.normal.textColor = activeColor;
             string state = inventory.IsFlashlightShining ? "ON" : "OFF";
-            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName} ({state})  |  [L-Click] / [F] Toggle Beam ]", activeItemStyle);
+            DrawAboveHotbarStatus($"[ {activeName} ({state})  |  [L-Click] Toggle Beam ]", activeColor, 12, startY - 4f);
+        }
+        else if (activeItem != null && activeItem.ItemId == PlacedLandmine.LandmineItemId)
+        {
+            DrawAboveHotbarStatus($"[ {activeName}  |  [L-Click] Arm & Plant on Floor ]", activeColor, 12, startY - 4f);
         }
         else if (activeItem != null && activeItem.Type == ItemType.Scrap)
         {
-            GUIStyle activeItemStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
-            };
-            activeItemStyle.normal.textColor = activeColor;
             InventorySlot rightSlot = inventory.GetRightHandSlot();
             int totalVal = activeItem.BuyPrice * Mathf.Max(1, rightSlot.count);
-            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ {activeName}  |  SALVAGE VALUE: ${totalVal}  (Sell at Shop) ]", activeItemStyle);
+            DrawAboveHotbarStatus($"[ {activeName}  |  SALVAGE VALUE: ${totalVal}  (Sell at Shop) ]", activeColor, 12, startY - 4f);
         }
         else if (leftItem != null)
         {
-            GUIStyle swapHintStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
-            };
-            swapHintStyle.normal.textColor = new Color(0.82f, 0.90f, 1f);
-            GUI.Label(new Rect(startX - 95f, startY - 24f, totalWidth + 190f, 20f), $"[ RIGHT HAND EMPTY  —  Press TAB to swap {leftItem.DisplayName} ]", swapHintStyle);
+            DrawAboveHotbarStatus($"[ RIGHT HAND EMPTY  —  Press TAB to swap {leftItem.DisplayName} ]", new Color(0.82f, 0.90f, 1f), 12, startY - 4f);
         }
         else
         {
-            GUIStyle activeItemStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 13,
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
-            };
-            activeItemStyle.normal.textColor = activeColor;
-            GUI.Label(new Rect(startX - 60f, startY - 23f, totalWidth + 120f, 18f), "[ BOTH HANDS EMPTY ]", activeItemStyle);
+            DrawAboveHotbarStatus("[ BOTH HANDS EMPTY ]", activeColor, 13, startY - 4f);
         }
 
         GUIStyle handHeaderStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
 
         GUIStyle itemNameStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
 
         GUIStyle countStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
             alignment = TextAnchor.LowerRight,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         countStyle.normal.textColor = Color.yellow;
 
@@ -576,8 +664,17 @@ public class GameHUD : MonoBehaviour
                     itemNameStyle.normal.textColor = Color.white;
                     GUI.Label(new Rect(x + 2f, y + 41f, slotW - 4f, 18f), shortName, itemNameStyle);
 
-                    if (slot.count > 1)
+                    if (item.Type == ItemType.RangedWeapon)
                     {
+                        int maxSlotAmmo = ItemRegistry.GetDefaultWeaponAmmo(item.ItemId);
+                        bool inLobby = GameManager.Instance == null || GameManager.Instance.CurrentState.Value == GameManager.GameState.Lobby;
+                        int shownAmmo = (item.ItemId == "rpg" && inLobby) ? maxSlotAmmo : slot.ammo;
+                        countStyle.normal.textColor = shownAmmo <= 0 ? new Color(1f, 0.3f, 0.3f) : new Color(0.95f, 0.95f, 0.85f);
+                        GUI.Label(new Rect(x, y, slotW - 4f, slotH - 2f), $"{shownAmmo}/{maxSlotAmmo}", countStyle);
+                    }
+                    else if (slot.count > 1)
+                    {
+                        countStyle.normal.textColor = Color.white;
                         GUI.Label(new Rect(x, y, slotW - 4f, slotH - 2f), $"x{slot.count}", countStyle);
                     }
                 }
@@ -602,21 +699,16 @@ public class GameHUD : MonoBehaviour
         GUIStyle hintStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 12,
-            alignment = TextAnchor.MiddleCenter
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true
         };
         hintStyle.normal.textColor = new Color(0.9f, 0.9f, 0.9f, 0.75f);
 
-        float hintW = Screen.width - 120f;
-        Rect rect = new Rect(60f, Screen.height - 28f, hintW, 25f);
-
-        if (GameManager.Instance != null && GameManager.Instance.CurrentState.Value == GameManager.GameState.Lobby)
-        {
-            GUI.Label(rect, "[WASD] Move  |  [Space] Jump  |  [TAB] Swap Hands  |  [1/2] Select  [Q] Drop  |  [L-Click] Use Right  |  [R] Reload  |  [E] Interact  |  [F] Light/Ready", hintStyle);
-        }
-        else
-        {
-            GUI.Label(rect, "[WASD] Move  |  [Space] Jump  |  [TAB] Swap Hands  |  [1/2] Select  [Q] Drop  |  [L-Click] Use Right  |  [R] Reload  |  [E] Grab  |  [R-Click] Throw  |  [F] Light", hintStyle);
-        }
+        float hintW = Mathf.Max(220f, Screen.width - 80f);
+        string hintText = GetControlsHintText();
+        float hintH = MeasureWrappedHeight(hintText, hintStyle, hintW, 22f, 4f);
+        Rect rect = new Rect((Screen.width - hintW) * 0.5f, Screen.height - hintH - 4f, hintW, hintH);
+        GUI.Label(rect, hintText, hintStyle);
     }
 
     private void DrawCrosshair()
@@ -625,14 +717,14 @@ public class GameHUD : MonoBehaviour
         Color crossColor = Color.white;
         string crossChar = "+";
 
-        if (ranged != null && ranged.IsHoldingRangedWeapon)
+        if (ranged != null && ranged.IsReloading)
         {
-            if (ranged.IsReloading)
-            {
-                crossColor = new Color(1f, 0.85f, 0.2f, 0.9f);
-                crossChar = "⟳";
-            }
-            else if (ranged.CurrentAmmo == 0)
+            crossColor = new Color(1f, 0.85f, 0.2f, 0.9f);
+            crossChar = "⟳";
+        }
+        else if (ranged != null && ranged.IsHoldingRangedWeapon)
+        {
+            if (ranged.CurrentAmmo == 0)
             {
                 crossColor = new Color(1f, 0.25f, 0.2f, 0.9f);
                 crossChar = "!";
@@ -648,8 +740,8 @@ public class GameHUD : MonoBehaviour
         Rect rect = new Rect(Screen.width / 2f - 15f, Screen.height / 2f - 15f, 30f, 30f);
         GUI.Label(rect, crossChar, crosshairStyle);
 
-        // Under crosshair: Draw slim reload indicator for ranged weapons
-        if (ranged != null && ranged.IsHoldingRangedWeapon && ranged.IsReloading)
+        // Under crosshair: Draw slim reload indicator when loading a warhead into RPG
+        if (ranged != null && ranged.IsReloading)
         {
             float fillPct = ranged.ReloadProgress;
             float barW = 28f;
@@ -769,12 +861,20 @@ public class GameHUD : MonoBehaviour
                 continue;
             }
 
-            // Determine world position above enemy head
+            // Determine world position above enemy head from combined fitted collider bounds
             Vector3 headWorldPos = enemy.transform.position + Vector3.up * 2.35f;
-            Collider enemyCol = enemy.GetComponent<Collider>();
-            if (enemyCol != null)
+            CharacterMeshCollider enemyCmc = enemy.GetComponent<CharacterMeshCollider>();
+            if (enemyCmc != null && enemyCmc.TryGetCombinedWorldBounds(out Bounds combinedBounds))
             {
-                headWorldPos = enemyCol.bounds.center + Vector3.up * (enemyCol.bounds.extents.y + 0.35f);
+                headWorldPos = new Vector3(combinedBounds.center.x, combinedBounds.max.y + 0.35f, combinedBounds.center.z);
+            }
+            else
+            {
+                Collider enemyCol = enemy.GetComponent<Collider>() ?? enemy.GetComponentInChildren<Collider>();
+                if (enemyCol != null)
+                {
+                    headWorldPos = enemyCol.bounds.center + Vector3.up * (enemyCol.bounds.extents.y + 0.35f);
+                }
             }
 
             Vector3 camPos = cam.transform.position;
@@ -883,14 +983,15 @@ public class GameHUD : MonoBehaviour
             {
                 fontSize = 11,
                 alignment = TextAnchor.LowerCenter,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             enemyNameStyle.normal.textColor = new Color(1f, 1f, 1f, 0.95f * alpha);
-            GUI.Label(new Rect(guiX - 100f, barY - 17f, 200f, 16f), enemyName, enemyNameStyle);
+            GUI.Label(new Rect(guiX - 130f, barY - 19f, 260f, 18f), enemyName, enemyNameStyle);
 
             // HP numbers below the floating bar
             enemyBarTextStyle.normal.textColor = new Color(0.9f, 0.9f, 0.9f, 0.85f * alpha);
-            GUI.Label(new Rect(barX - 20f, barY + barH + 1f, barW + 40f, 13f), $"{enemyHp} / {enemyMaxHp}", enemyBarTextStyle);
+            GUI.Label(new Rect(barX - 30f, barY + barH + 1f, barW + 60f, 15f), $"{enemyHp} / {enemyMaxHp}", enemyBarTextStyle);
         }
     }
 
@@ -954,16 +1055,16 @@ public class GameHUD : MonoBehaviour
             ? $"COMPANY FUNDS: ${crewCredits}"
             : (carriedScrapValue > 0 ? $"FUNDS: ${crewCredits}  |  CARRIED: +${carriedScrapValue}" : $"FUNDS: ${crewCredits}");
 
-        Rect rect = new Rect(20f, Screen.height - 84f, 320f, 26f);
+        Rect rect = new Rect(20f, Screen.height - 86f, 560f, 28f);
         GUI.Label(rect, moneyLabel, moneyStyle);
     }
 
     private void DrawQuotaHUD()
     {
         float boxX = 20f;
-        float boxY = Screen.height - 128f;
-        float boxW = 270f;
-        float boxH = 38f;
+        float boxY = Screen.height - 130f;
+        float boxW = 336f;
+        float boxH = 40f;
 
         int progress = (GameManager.Instance != null && GameManager.Instance.IsSpawned)
             ? GameManager.Instance.QuotaProgress.Value
@@ -992,14 +1093,16 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 12,
             fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.UpperLeft
+            alignment = TextAnchor.UpperLeft,
+            wordWrap = false
         };
 
         GUIStyle pointsBadgeStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 12,
             fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.UpperRight
+            alignment = TextAnchor.UpperRight,
+            wordWrap = false
         };
         pointsBadgeStyle.normal.textColor = new Color(1f, 0.85f, 0.2f); // Golden Star
 
@@ -1010,16 +1113,16 @@ public class GameHUD : MonoBehaviour
         if (willMeetQuota && !inLobby)
         {
             quotaLabelStyle.normal.textColor = new Color(0.25f, 1f, 0.35f);
-            GUI.Label(new Rect(boxX + 6f, boxY + 2f, 175f, 18f), $"QUOTA: ${progress} (+${carriedScrap}) / ${target}", quotaLabelStyle);
+            GUI.Label(new Rect(boxX + 8f, boxY + 3f, 224f, 20f), $"QUOTA: ${progress} (+${carriedScrap}) / ${target}", quotaLabelStyle);
         }
         else
         {
             quotaLabelStyle.normal.textColor = new Color(0.75f, 0.88f, 1f);
             string extraText = (!inLobby && carriedScrap > 0) ? $" (+${carriedScrap})" : "";
-            GUI.Label(new Rect(boxX + 6f, boxY + 2f, 175f, 18f), $"QUOTA: ${progress}{extraText} / ${target}", quotaLabelStyle);
+            GUI.Label(new Rect(boxX + 8f, boxY + 3f, 224f, 20f), $"QUOTA: ${progress}{extraText} / ${target}", quotaLabelStyle);
         }
 
-        GUI.Label(new Rect(boxX + boxW - 90f, boxY + 2f, 84f, 18f), $"★{points} | {daysTag}", pointsBadgeStyle);
+        GUI.Label(new Rect(boxX + boxW - 102f, boxY + 3f, 94f, 20f), $"★{points} | {daysTag}", pointsBadgeStyle);
 
         // Progress bar track & fill
         float barX = boxX + 6f;
@@ -1059,8 +1162,29 @@ public class GameHUD : MonoBehaviour
         Color headerColor = isQuotaAlert ? new Color(1f, 0.25f, 0.25f) : new Color(1f, 0.88f, 0.15f);
         Color borderColor = isQuotaAlert ? new Color(1f, 0.3f, 0.3f, 0.95f) : new Color(1f, 0.85f, 0.1f, 0.95f);
 
-        float bannerW = 640f;
-        float bannerH = 75f;
+        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
+        {
+            fontSize = 22,
+            fontStyle = FontStyle.Bold,
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true
+        };
+        titleStyle.normal.textColor = headerColor;
+
+        GUIStyle subStyle = new GUIStyle(GUI.skin.label)
+        {
+            fontSize = 14,
+            fontStyle = FontStyle.Bold,
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true
+        };
+        subStyle.normal.textColor = Color.white;
+
+        float bannerW = Mathf.Clamp(Screen.width - 40f, 300f, 820f);
+        float textW = bannerW - 32f;
+        float titleH = MeasureWrappedHeight(quotaBannerTitle, titleStyle, textW, 28f, 4f);
+        float subH = MeasureWrappedHeight(quotaBannerSubtitle, subStyle, textW, 24f, 6f);
+        float bannerH = titleH + subH + 20f;
         float bannerX = (Screen.width - bannerW) * 0.5f;
         float bannerY = 95f;
 
@@ -1069,23 +1193,8 @@ public class GameHUD : MonoBehaviour
         DrawSolidRect(new Rect(bannerX, bannerY, bannerW, 3f), borderColor);
         DrawSolidRect(new Rect(bannerX, bannerY + bannerH - 2f, bannerW, 2f), borderColor);
 
-        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 22,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleCenter
-        };
-        titleStyle.normal.textColor = headerColor;
-        GUI.Label(new Rect(bannerX, bannerY + 8f, bannerW, 30f), quotaBannerTitle, titleStyle);
-
-        GUIStyle subStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 14,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleCenter
-        };
-        subStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(bannerX, bannerY + 40f, bannerW, 24f), quotaBannerSubtitle, subStyle);
+        GUI.Label(new Rect(bannerX + 16f, bannerY + 8f, textW, titleH), quotaBannerTitle, titleStyle);
+        GUI.Label(new Rect(bannerX + 16f, bannerY + 10f + titleH, textW, subH), quotaBannerSubtitle, subStyle);
     }
 
     private void DrawConnectionInfo()
@@ -1099,7 +1208,7 @@ public class GameHUD : MonoBehaviour
         int playerCount = (NetworkManager.Singleton.ConnectedClientsList != null) ? NetworkManager.Singleton.ConnectedClientsList.Count : 1;
         string relayTag = RelayManager.IsRelayActive ? $" | Code: {RelayManager.CurrentJoinCode}" : "";
 
-        Rect rect = new Rect(Screen.width - 340f, Screen.height - 35f, 330f, 25f);
+        Rect rect = new Rect(Screen.width - 470f, Screen.height - 36f, 460f, 28f);
         GUI.Label(rect, $"{currentFps} FPS | {role} | Players: {playerCount}{relayTag}", infoStyle);
     }
 
@@ -1154,85 +1263,54 @@ public class GameHUD : MonoBehaviour
 
             bool anyoneEscaped = extractedThisRound.Count > 0;
 
-            // Count connected active players
-            int activePlayerCount = 0;
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && NetworkManager.Singleton.ConnectedClientsList != null)
-            {
-                foreach (NetworkClient client in NetworkManager.Singleton.ConnectedClientsList)
-                {
-                    if (client != null && client.PlayerObject != null)
-                    {
-                        activePlayerCount++;
-                    }
-                }
-            }
+            // Column layout & dynamic row measurement so multi-line text never gets cut off
+            float cardWidth = Mathf.Clamp(Screen.width - 32f, 520f, 880f);
+            float padX = 20f;
+            float innerW = cardWidth - padX * 2f;
+            float col1W = Mathf.Round(innerW * 0.28f);
+            float col2W = Mathf.Round(innerW * 0.34f);
+            float col3W = innerW - col1W - col2W;
 
-            // Dimensions for the scoreboard card
-            float cardWidth = 720f;
-            float rowHeight = 36f;
-            float headerSpace = 36f;
-            float cardHeight = Mathf.Max(90f, headerSpace + activePlayerCount * rowHeight + 14f);
-            float cardX = (Screen.width - cardWidth) * 0.5f;
-            float cardY = (Screen.height - cardHeight) * 0.5f - 10f;
-
-            // Header
-            stateStyle.normal.textColor = anyoneEscaped ? new Color(0.2f, 1f, 0.3f) : new Color(1f, 0.25f, 0.25f);
-            Rect headerRect = new Rect(0f, cardY - 70f, Screen.width, 60f);
-            GUI.Label(headerRect, anyoneEscaped ? "EXPEDITION COMPLETE!" : "TIME'S UP!", stateStyle);
-
-            // Card background & borders
-            DrawSolidRect(new Rect(cardX, cardY, cardWidth, cardHeight), new Color(0.04f, 0.06f, 0.10f, 0.92f));
-
-            Color accentColor = anyoneEscaped ? new Color(0.2f, 1f, 0.3f, 0.9f) : new Color(1f, 0.25f, 0.25f, 0.9f);
-            DrawSolidRect(new Rect(cardX, cardY, cardWidth, 3f), accentColor);
-            DrawSolidRect(new Rect(cardX, cardY + cardHeight - 1f, cardWidth, 1f), new Color(0.25f, 0.35f, 0.5f, 0.5f));
-            DrawSolidRect(new Rect(cardX, cardY, 1f, cardHeight), new Color(0.25f, 0.35f, 0.5f, 0.5f));
-            DrawSolidRect(new Rect(cardX + cardWidth - 1f, cardY, 1f, cardHeight), new Color(0.25f, 0.35f, 0.5f, 0.5f));
-
-            // Column Header labels
             GUIStyle colHeadStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 13,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             colHeadStyle.normal.textColor = new Color(0.6f, 0.7f, 0.85f, 0.8f);
 
-            colHeadStyle.alignment = TextAnchor.MiddleLeft;
-            GUI.Label(new Rect(cardX + 24f, cardY + 8f, 220f, 22f), "CONTRACTOR", colHeadStyle);
-
-            colHeadStyle.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(cardX + 244f, cardY + 8f, 240f, 22f), "EXPEDITION RESULT", colHeadStyle);
-
-            colHeadStyle.alignment = TextAnchor.MiddleRight;
-            GUI.Label(new Rect(cardX + 484f, cardY + 8f, 212f, 22f), "BANK SAVINGS", colHeadStyle);
-
-            DrawSolidRect(new Rect(cardX + 16f, cardY + 32f, cardWidth - 32f, 1f), new Color(0.2f, 0.28f, 0.4f, 0.5f));
-
-            // Row styles
             GUIStyle leftStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 16,
                 fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleLeft
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = true
             };
 
             GUIStyle centerStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 16,
                 fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = true
             };
 
             GUIStyle rightStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 16,
                 fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleRight
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = true
             };
 
-            // Per-player results
-            float startY = cardY + headerSpace + 6f;
-            int i = 0;
+            List<string> rowNames = new List<string>();
+            List<string> rowResults = new List<string>();
+            List<string> rowBanks = new List<string>();
+            List<bool> rowEscaped = new List<bool>();
+            List<bool> rowIsLocal = new List<bool>();
+            List<float> rowHeights = new List<float>();
+            float totalRowsHeight = 0f;
+
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && NetworkManager.Singleton.ConnectedClientsList != null)
             {
                 foreach (NetworkClient client in NetworkManager.Singleton.ConnectedClientsList)
@@ -1252,39 +1330,139 @@ public class GameHUD : MonoBehaviour
                     int qTarg = (GameManager.Instance != null && GameManager.Instance.IsSpawned && GameManager.Instance.QuotaTarget.Value > 0) ? GameManager.Instance.QuotaTarget.Value : 250;
                     int points = (GameManager.Instance != null && GameManager.Instance.IsSpawned) ? GameManager.Instance.QuotaPoints.Value : 0;
 
-                    float rowY = startY + i * rowHeight;
-
-                    // Highlight row for local player
-                    if (isLocal)
-                    {
-                        DrawSolidRect(new Rect(cardX + 8f, rowY, cardWidth - 16f, rowHeight - 4f), new Color(0.2f, 0.5f, 1f, 0.12f));
-                    }
-                    else if (i % 2 == 1)
-                    {
-                        DrawSolidRect(new Rect(cardX + 8f, rowY, cardWidth - 16f, rowHeight - 4f), new Color(1f, 1f, 1f, 0.03f));
-                    }
-
                     string playerName = isLocal ? $"Player {cid + 1} (You) [★{points}]" : $"Player {cid + 1} [★{points}]";
-                    leftStyle.normal.textColor = isLocal ? new Color(0.4f, 0.85f, 1f) : Color.white;
-                    GUI.Label(new Rect(cardX + 24f, rowY, 220f, rowHeight - 4f), playerName, leftStyle);
-
-                    if (escaped)
+                    string resultText;
+                    if (!escaped)
                     {
-                        int bankedThisRun = extractedThisRound[cid].bankedAmount;
-                        centerStyle.normal.textColor = new Color(0.2f, 1f, 0.3f);
-                        GUI.Label(new Rect(cardX + 244f, rowY, 240f, rowHeight - 4f), $"ESCAPED (+${bankedThisRun})", centerStyle);
+                        resultText = "CAPTURED ($0)";
                     }
                     else
                     {
-                        centerStyle.normal.textColor = new Color(1f, 0.3f, 0.3f);
-                        GUI.Label(new Rect(cardX + 244f, rowY, 240f, rowHeight - 4f), "CAPTURED ($0)", centerStyle);
+                        ExtractedRecord rec = extractedThisRound[cid];
+                        if (rec.bankedAmount > 0 && rec.carriedScrapValue > 0)
+                        {
+                            resultText = $"ESCAPED (+${rec.bankedAmount} | ${rec.carriedScrapValue} SCRAP)";
+                        }
+                        else if (rec.carriedScrapValue > 0)
+                        {
+                            resultText = $"ESCAPED (${rec.carriedScrapValue} SCRAP TO SELL)";
+                        }
+                        else if (rec.carriedItemCount > 0 && rec.bankedAmount == 0)
+                        {
+                            string itemUnit = rec.carriedItemCount == 1 ? "ITEM" : "ITEMS";
+                            resultText = $"ESCAPED ({rec.carriedItemCount} {itemUnit} KEPT)";
+                        }
+                        else
+                        {
+                            resultText = $"ESCAPED (+${rec.bankedAmount})";
+                        }
                     }
 
-                    rightStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
-                    GUI.Label(new Rect(cardX + 484f, rowY, 212f, rowHeight - 4f), $"CREW: ${bank} (Q: {qProg}/{qTarg})", rightStyle);
+                    string bankText = $"CREW: ${bank} (Q: {qProg}/{qTarg})";
 
-                    i++;
+                    float h1 = MeasureWrappedHeight(playerName, leftStyle, col1W - 8f, 24f, 8f);
+                    float h2 = MeasureWrappedHeight(resultText, centerStyle, col2W - 8f, 24f, 8f);
+                    float h3 = MeasureWrappedHeight(bankText, rightStyle, col3W - 8f, 24f, 8f);
+                    float measuredRowH = Mathf.Max(38f, Mathf.Max(h1, Mathf.Max(h2, h3)));
+
+                    rowNames.Add(playerName);
+                    rowResults.Add(resultText);
+                    rowBanks.Add(bankText);
+                    rowEscaped.Add(escaped);
+                    rowIsLocal.Add(isLocal);
+                    rowHeights.Add(measuredRowH);
+                    totalRowsHeight += measuredRowH;
                 }
+            }
+
+            GUIStyle padCargoStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = true
+            };
+            padCargoStyle.normal.textColor = new Color(0.35f, 1f, 0.65f);
+
+            string padCargoMsg = string.Empty;
+            float padCargoH = 0f;
+            if (anyoneEscaped && roundOverPadLootCount > 0)
+            {
+                string unit = roundOverPadLootCount == 1 ? "ITEM" : "ITEMS";
+                padCargoMsg = roundOverPadLootValue > 0
+                    ? $"EXTRACTION PAD CARGO RETURNED TO BUNKER: {roundOverPadLootCount} {unit} (${roundOverPadLootValue} SCRAP TO SELL)"
+                    : $"EXTRACTION PAD CARGO RETURNED TO BUNKER: {roundOverPadLootCount} {unit} (READY IN BUNKER)";
+                padCargoH = MeasureWrappedHeight(padCargoMsg, padCargoStyle, innerW, 24f, 10f);
+            }
+
+            float headerSpace = 38f;
+            float cardHeight = Mathf.Max(92f, headerSpace + totalRowsHeight + (padCargoH > 0f ? padCargoH + 10f : 0f) + 16f);
+            float cardX = (Screen.width - cardWidth) * 0.5f;
+            float cardY = Mathf.Max(82f, (Screen.height - cardHeight) * 0.5f - 10f);
+
+            // Header
+            stateStyle.normal.textColor = anyoneEscaped ? new Color(0.2f, 1f, 0.3f) : new Color(1f, 0.25f, 0.25f);
+            Rect headerRect = new Rect(16f, Mathf.Max(8f, cardY - 70f), Screen.width - 32f, 64f);
+            GUI.Label(headerRect, anyoneEscaped ? "EXPEDITION COMPLETE!" : "TIME'S UP!", stateStyle);
+
+            // Card background & borders
+            DrawSolidRect(new Rect(cardX, cardY, cardWidth, cardHeight), new Color(0.04f, 0.06f, 0.10f, 0.92f));
+
+            Color accentColor = anyoneEscaped ? new Color(0.2f, 1f, 0.3f, 0.9f) : new Color(1f, 0.25f, 0.25f, 0.9f);
+            DrawSolidRect(new Rect(cardX, cardY, cardWidth, 3f), accentColor);
+            DrawSolidRect(new Rect(cardX, cardY + cardHeight - 1f, cardWidth, 1f), new Color(0.25f, 0.35f, 0.5f, 0.5f));
+            DrawSolidRect(new Rect(cardX, cardY, 1f, cardHeight), new Color(0.25f, 0.35f, 0.5f, 0.5f));
+            DrawSolidRect(new Rect(cardX + cardWidth - 1f, cardY, 1f, cardHeight), new Color(0.25f, 0.35f, 0.5f, 0.5f));
+
+            // Column Header labels
+            float col1X = cardX + padX;
+            float col2X = col1X + col1W;
+            float col3X = col2X + col2W;
+
+            colHeadStyle.alignment = TextAnchor.MiddleLeft;
+            GUI.Label(new Rect(col1X, cardY + 8f, col1W, 24f), "CONTRACTOR", colHeadStyle);
+
+            colHeadStyle.alignment = TextAnchor.MiddleCenter;
+            GUI.Label(new Rect(col2X, cardY + 8f, col2W, 24f), "EXPEDITION RESULT", colHeadStyle);
+
+            colHeadStyle.alignment = TextAnchor.MiddleRight;
+            GUI.Label(new Rect(col3X, cardY + 8f, col3W, 24f), "CREW FUNDS & QUOTA", colHeadStyle);
+
+            DrawSolidRect(new Rect(cardX + 16f, cardY + 34f, cardWidth - 32f, 1f), new Color(0.2f, 0.28f, 0.4f, 0.5f));
+
+            // Per-player results
+            float curY = cardY + headerSpace + 6f;
+            for (int row = 0; row < rowNames.Count; row++)
+            {
+                float rowH = rowHeights[row];
+
+                if (rowIsLocal[row])
+                {
+                    DrawSolidRect(new Rect(cardX + 8f, curY, cardWidth - 16f, rowH - 4f), new Color(0.2f, 0.5f, 1f, 0.12f));
+                }
+                else if (row % 2 == 1)
+                {
+                    DrawSolidRect(new Rect(cardX + 8f, curY, cardWidth - 16f, rowH - 4f), new Color(1f, 1f, 1f, 0.03f));
+                }
+
+                leftStyle.normal.textColor = rowIsLocal[row] ? new Color(0.4f, 0.85f, 1f) : Color.white;
+                GUI.Label(new Rect(col1X, curY, col1W - 4f, rowH - 4f), rowNames[row], leftStyle);
+
+                centerStyle.normal.textColor = rowEscaped[row] ? new Color(0.2f, 1f, 0.3f) : new Color(1f, 0.3f, 0.3f);
+                GUI.Label(new Rect(col2X, curY, col2W - 4f, rowH - 4f), rowResults[row], centerStyle);
+
+                rightStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
+                GUI.Label(new Rect(col3X, curY, col3W, rowH - 4f), rowBanks[row], rightStyle);
+
+                curY += rowH;
+            }
+
+            if (padCargoH > 0f)
+            {
+                float barY = curY + 4f;
+                DrawSolidRect(new Rect(cardX + 12f, barY, cardWidth - 24f, padCargoH), new Color(0.10f, 0.28f, 0.18f, 0.85f));
+                DrawSolidRect(new Rect(cardX + 12f, barY, 3f, padCargoH), new Color(0.3f, 1f, 0.55f));
+                GUI.Label(new Rect(cardX + 20f, barY, cardWidth - 40f, padCargoH), padCargoMsg, padCargoStyle);
             }
 
             // Automatic countdown to respawn squad in bunker
@@ -1294,7 +1472,8 @@ public class GameHUD : MonoBehaviour
             {
                 fontSize = 20,
                 fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false
             };
             returnStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
             GUI.Label(new Rect(0f, cardY + cardHeight + 18f, Screen.width, 35f), autoReturnMsg, returnStyle);
@@ -1333,20 +1512,30 @@ public class GameHUD : MonoBehaviour
         ulong localId = NetworkManager.Singleton.LocalClientId;
         int bankedAmount = extractedThisRound.ContainsKey(localId) ? extractedThisRound[localId].bankedAmount : 0;
 
-        PlayerWallet wallet = FindLocalPlayerWallet();
-        int totalBank = wallet != null ? wallet.BankedMoney.Value : 0;
+        PlayerInventory localInv = FindLocalPlayerInventory();
+        int heldScrap = localInv != null ? localInv.GetCarriedScrapValue() : 0;
 
-        Rect rect = new Rect(0f, Screen.height / 2f - 50f, Screen.width, 60f);
-        GUI.Label(rect, $"ESCAPED! SAVINGS SECURED  \ud83d\udcb0  +${bankedAmount}", extractedBannerStyle);
+        float bannerTextW = Mathf.Max(260f, Screen.width - 40f);
+        string mainText = heldScrap > 0
+            ? $"ESCAPED! LOOT SECURED (+${heldScrap} SCRAP TO SELL)"
+            : "ESCAPED! EXTRACTION SECURED";
+        float mainH = MeasureWrappedHeight(mainText, extractedBannerStyle, bannerTextW, 46f, 6f);
+        Rect rect = new Rect((Screen.width - bannerTextW) * 0.5f, Screen.height / 2f - 50f, bannerTextW, mainH);
+        GUI.Label(rect, mainText, extractedBannerStyle);
 
         GUIStyle subStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 18,
-            alignment = TextAnchor.MiddleCenter
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true
         };
         subStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(0f, Screen.height / 2f + 15f, Screen.width, 30f),
-            $"Total Savings: ${totalBank}  |  STATUS: SAFE (Awaiting squad...)", subStyle);
+        string subText = bankedAmount > 0
+            ? $"Instant Banked: +${bankedAmount}  |  Held & Extraction Pad items return with you to the Bunker!"
+            : "STATUS: SAFE  |  Held & Extraction Pad items return with you to the Bunker to sell!";
+        float subH = MeasureWrappedHeight(subText, subStyle, bannerTextW, 28f, 6f);
+        GUI.Label(new Rect((Screen.width - bannerTextW) * 0.5f, rect.y + mainH + 4f, bannerTextW, subH),
+            subText, subStyle);
     }
 
     /// <summary>
@@ -1369,7 +1558,6 @@ public class GameHUD : MonoBehaviour
             return;
         }
 
-        float x = Screen.width - 200f;
         float y = 15f;
         int i = 0;
 
@@ -1377,7 +1565,8 @@ public class GameHUD : MonoBehaviour
         {
             fontSize = 16,
             alignment = TextAnchor.UpperRight,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
 
         foreach (NetworkClient client in NetworkManager.Singleton.ConnectedClientsList)
@@ -1399,7 +1588,7 @@ public class GameHUD : MonoBehaviour
                 ? new Color(0.2f, 1f, 0.2f)
                 : (isLocal ? new Color(1f, 0.85f, 0f) : Color.white);
 
-            GUI.Label(new Rect(x - 60f, y + i * 24f, 250f, 22f),
+            GUI.Label(new Rect(Screen.width - 300f, y + i * 24f, 285f, 24f),
                 $"P{client.ClientId + 1}: {valueDisplay}{escapedTag}", sbStyle);
             i++;
         }

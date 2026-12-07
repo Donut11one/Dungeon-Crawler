@@ -23,6 +23,14 @@ public class RoomSocket : MonoBehaviour
     [SerializeField] private GameObject contentPrefab;
     [SerializeField] private string mechanismChannel = "";
     [SerializeField] private bool autoSpawnOnServer = true;
+    [SerializeField] private bool doorStartsOpen = false;
+    [SerializeField] private bool doorLatchOnceTriggered = false;
+    [SerializeField] private int doorRequiredLevers = 0;
+    [SerializeField] private string doorDisplayName = "";
+    [SerializeField] private Vector3 instanceLocalScale = Vector3.one;
+    [SerializeField] private float leverResetDelay = 0f;
+    [SerializeField] private bool leverToggleable = true;
+    [SerializeField] private string leverDisplayName = "";
 
     private GameObject spawnedInstance;
 
@@ -87,7 +95,14 @@ public class RoomSocket : MonoBehaviour
         SocketType type,
         GameObject prefab,
         string channel = "",
-        bool autoSpawn = true
+        bool autoSpawn = true,
+        bool startsOpen = false,
+        float resetDelay = 0f,
+        bool latchTriggered = false,
+        Vector3? localScale = null,
+        int requiredLevers = 0,
+        string displayName = "",
+        bool toggleable = true
     )
     {
         socketId = id;
@@ -95,6 +110,14 @@ public class RoomSocket : MonoBehaviour
         contentPrefab = prefab;
         mechanismChannel = channel;
         autoSpawnOnServer = autoSpawn;
+        doorStartsOpen = startsOpen;
+        doorLatchOnceTriggered = latchTriggered;
+        doorRequiredLevers = requiredLevers;
+        doorDisplayName = displayName ?? "";
+        leverDisplayName = displayName ?? "";
+        leverToggleable = toggleable;
+        instanceLocalScale = localScale.HasValue && localScale.Value.sqrMagnitude > 0.0001f ? localScale.Value : Vector3.one;
+        leverResetDelay = Mathf.Max(0f, resetDelay);
     }
 
     /// <summary>
@@ -115,19 +138,34 @@ public class RoomSocket : MonoBehaviour
 
         spawnedInstance = Instantiate(contentPrefab, transform.position, transform.rotation);
         spawnedInstance.name = $"{contentPrefab.name}_{socketId}";
-
-        // If the spawned object has a DungeonLever, apply the socket's mechanism channel
-        DungeonLever lever = spawnedInstance.GetComponent<DungeonLever>();
-        if (lever != null && !string.IsNullOrEmpty(mechanismChannel))
+        if (instanceLocalScale.sqrMagnitude > 0.0001f)
         {
-            lever.SetMechanismChannel(mechanismChannel);
+            spawnedInstance.transform.localScale = instanceLocalScale;
         }
 
-        // If the spawned object has a DungeonDoor, apply the socket's mechanism channel
-        DungeonDoor door = spawnedInstance.GetComponent<DungeonDoor>();
-        if (door != null && !string.IsNullOrEmpty(mechanismChannel))
+        // If the spawned object has a DungeonLever, apply its saved settings
+        DungeonLever lever = spawnedInstance.GetComponent<DungeonLever>();
+        if (lever != null)
         {
-            door.SetMechanismChannel(mechanismChannel);
+            lever.Configure(
+                !string.IsNullOrEmpty(leverDisplayName) ? leverDisplayName : lever.LeverName,
+                !string.IsNullOrEmpty(mechanismChannel) ? mechanismChannel : lever.MechanismChannel,
+                leverResetDelay > 0f ? leverResetDelay : lever.ResetDelay,
+                leverToggleable
+            );
+        }
+
+        // If the spawned object has a DungeonDoor, apply its saved settings
+        DungeonDoor door = spawnedInstance.GetComponent<DungeonDoor>();
+        if (door != null)
+        {
+            door.Configure(
+                !string.IsNullOrEmpty(doorDisplayName) ? doorDisplayName : door.DoorName,
+                !string.IsNullOrEmpty(mechanismChannel) ? mechanismChannel : door.MechanismChannel,
+                doorStartsOpen,
+                doorRequiredLevers,
+                doorLatchOnceTriggered
+            );
         }
 
         // Spawn across network if running on server

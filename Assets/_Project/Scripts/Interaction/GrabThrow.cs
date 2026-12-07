@@ -19,7 +19,6 @@ public class GrabThrow : NetworkBehaviour
     private Camera playerCamera;
     private RagdollController ragdollController;
     private PlayerController playerController;
-    private Collider playerCollider;
 
     /// <summary>The position where held items float in front of the player.</summary>
     public Transform HoldPoint
@@ -44,7 +43,6 @@ public class GrabThrow : NetworkBehaviour
         playerCamera = GetComponentInChildren<Camera>();
         ragdollController = GetComponent<RagdollController>();
         playerController = GetComponent<PlayerController>();
-        playerCollider = GetComponent<Collider>();
     }
 
     private void Update()
@@ -99,8 +97,8 @@ public class GrabThrow : NetworkBehaviour
         {
             if (heldObject == null)
             {
-                // Prioritize picking up focused pickup (coin, weapon, item, scrap) or pulling a lever if within interaction range
-                if (WorldPickup.FocusedPickup != null || DungeonLever.FocusedLever != null)
+                // Prioritize picking up focused pickup (coin, weapon, item, scrap), pulling a lever, or talking to shopkeeper
+                if (WorldPickup.FocusedPickup != null || DungeonLever.FocusedLever != null || ShopNPC.FocusedShopNPC != null)
                 {
                     return;
                 }
@@ -158,11 +156,8 @@ public class GrabThrow : NetworkBehaviour
                 {
                     heldObject = grabbable;
 
-                    // Disable collision with the player while held so it doesn't push the player
-                    if (playerCollider != null && grabbable.Col != null)
-                    {
-                        Physics.IgnoreCollision(playerCollider, grabbable.Col, true);
-                    }
+                    // Disable collision with all fitted player colliders while held so it doesn't push the player
+                    SetPlayerCollisionIgnored(grabbable.Col, true);
 
                     grabbable.GrabServerRpc(OwnerClientId);
                     return;
@@ -216,9 +211,9 @@ public class GrabThrow : NetworkBehaviour
         toThrow.ReleaseServerRpc(throwOrigin, throwVelocity);
 
         // Re-enable collision with player after a short delay so the barrel can leave the player's space
-        if (playerCollider != null && toThrow.Col != null)
+        if (toThrow.Col != null)
         {
-            StartCoroutine(ReEnableCollisionAfterDelay(playerCollider, toThrow.Col, 0.4f));
+            StartCoroutine(ReEnableCollisionAfterDelay(toThrow.Col, 0.4f));
         }
     }
 
@@ -232,14 +227,17 @@ public class GrabThrow : NetworkBehaviour
         GrabbableObject toDrop = heldObject;
         heldObject = null;
 
-        Vector3 dropOrigin = transform.position + Vector3.up * 1.2f + transform.forward * 0.9f;
-        Vector3 dropVelocity = transform.forward * 2.5f;
+        Vector3 aimDir = playerCamera != null ? playerCamera.transform.forward.normalized : transform.forward;
+        Vector3 eyeOrigin = playerCamera != null ? playerCamera.transform.position : transform.position + Vector3.up * 1.2f;
+        Vector3 dropOrigin = eyeOrigin + aimDir * 0.85f;
+        dropOrigin.y = Mathf.Max(transform.position.y + 0.55f, dropOrigin.y);
+        Vector3 dropVelocity = aimDir * 3.2f;
 
         toDrop.ReleaseServerRpc(dropOrigin, dropVelocity);
 
-        if (playerCollider != null && toDrop.Col != null)
+        if (toDrop.Col != null)
         {
-            StartCoroutine(ReEnableCollisionAfterDelay(playerCollider, toDrop.Col, 0.3f));
+            StartCoroutine(ReEnableCollisionAfterDelay(toDrop.Col, 0.3f));
         }
     }
 
@@ -257,20 +255,52 @@ public class GrabThrow : NetworkBehaviour
         heldObject = null;
 
         toDrop.ReleaseServerRpc(toDrop.transform.position, Vector3.zero);
+        SetPlayerCollisionIgnored(toDrop.Col, false);
+    }
 
-        if (playerCollider != null && toDrop.Col != null)
+    /// <summary>
+    /// Clears local grabber state when the held object is forcibly reset by a round reset.
+    /// </summary>
+    public static void ClearHeldObjectIfMatches(GrabbableObject target)
+    {
+        if (target == null)
         {
-            Physics.IgnoreCollision(playerCollider, toDrop.Col, false);
+            return;
+        }
+
+        GrabThrow[] grabbers = FindObjectsByType<GrabThrow>(FindObjectsInactive.Exclude);
+        for (int i = 0; i < grabbers.Length; i++)
+        {
+            GrabThrow grabber = grabbers[i];
+            if (grabber != null && grabber.heldObject == target)
+            {
+                grabber.heldObject = null;
+                grabber.SetPlayerCollisionIgnored(target.Col, false);
+            }
         }
     }
 
-    private IEnumerator ReEnableCollisionAfterDelay(Collider colA, Collider colB, float delay)
+    private void SetPlayerCollisionIgnored(Collider targetCol, bool ignored)
+    {
+        if (targetCol == null)
+        {
+            return;
+        }
+
+        Collider[] myColliders = GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < myColliders.Length; i++)
+        {
+            Collider c = myColliders[i];
+            if (c != null && !c.isTrigger && c != targetCol)
+            {
+                Physics.IgnoreCollision(c, targetCol, ignored);
+            }
+        }
+    }
+
+    private IEnumerator ReEnableCollisionAfterDelay(Collider targetCol, float delay)
     {
         yield return new WaitForSeconds(delay);
-
-        if (colA != null && colB != null)
-        {
-            Physics.IgnoreCollision(colA, colB, false);
-        }
+        SetPlayerCollisionIgnored(targetCol, false);
     }
 }

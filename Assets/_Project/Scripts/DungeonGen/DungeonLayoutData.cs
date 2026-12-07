@@ -18,12 +18,21 @@ public class DoorwayDefinition
     public bool hasDoor = false;
     public string doorChannel = "";
     public bool doorStartsOpen = false;
+    public bool doorLatchOnceTriggered = false;
 
     public DoorwayDefinition()
     {
     }
 
-    public DoorwayDefinition(WallSide side, float width = 3.2f, float offset = 0f, bool hasDoor = false, string doorChannel = "", bool doorStartsOpen = false)
+    public DoorwayDefinition(
+        WallSide side,
+        float width = 3.2f,
+        float offset = 0f,
+        bool hasDoor = false,
+        string doorChannel = "",
+        bool doorStartsOpen = false,
+        bool doorLatchOnceTriggered = false
+    )
     {
         this.side = side;
         this.width = width;
@@ -31,6 +40,7 @@ public class DoorwayDefinition
         this.hasDoor = hasDoor;
         this.doorChannel = doorChannel;
         this.doorStartsOpen = doorStartsOpen;
+        this.doorLatchOnceTriggered = doorLatchOnceTriggered;
     }
 }
 
@@ -40,20 +50,32 @@ public class LeverPlacementData
     public string leverName = "Security Lever";
     public Vector3 localPosition = Vector3.zero;
     public Vector3 localEulerAngles = Vector3.zero;
+    public Vector3 localScale = Vector3.one;
     public string mechanismChannel = "";
     public float resetDelay = 0f;
+    public bool toggleable = true;
 
     public LeverPlacementData()
     {
     }
 
-    public LeverPlacementData(string name, Vector3 pos, Vector3 rot, string channel, float reset = 0f)
+    public LeverPlacementData(
+        string name,
+        Vector3 pos,
+        Vector3 rot,
+        string channel,
+        float reset = 0f,
+        Vector3? scale = null,
+        bool canToggle = true
+    )
     {
         leverName = name;
         localPosition = pos;
         localEulerAngles = rot;
+        localScale = scale ?? Vector3.one;
         mechanismChannel = channel;
         resetDelay = reset;
+        toggleable = canToggle;
     }
 }
 
@@ -63,20 +85,35 @@ public class DoorPlacementData
     public string doorName = "Security Blast Door";
     public Vector3 localPosition = Vector3.zero;
     public Vector3 localEulerAngles = Vector3.zero;
+    public Vector3 localScale = Vector3.one;
     public string mechanismChannel = "";
     public bool startsOpen = false;
+    public bool latchOnceTriggered = false;
+    public int requiredLevers = 0;
 
     public DoorPlacementData()
     {
     }
 
-    public DoorPlacementData(string name, Vector3 pos, Vector3 rot, string channel, bool open = false)
+    public DoorPlacementData(
+        string name,
+        Vector3 pos,
+        Vector3 rot,
+        string channel,
+        bool open = false,
+        bool latchTriggered = false,
+        Vector3? scale = null,
+        int leversNeeded = 0
+    )
     {
         doorName = name;
         localPosition = pos;
         localEulerAngles = rot;
+        localScale = scale ?? Vector3.one;
         mechanismChannel = channel;
         startsOpen = open;
+        latchOnceTriggered = latchTriggered;
+        requiredLevers = leversNeeded;
     }
 }
 
@@ -94,6 +131,27 @@ public class EnemyPlacementData
     {
         localPosition = pos;
         enemyId = id;
+    }
+}
+
+[System.Serializable]
+public class ItemSpawnPlacementData
+{
+    public string itemId = "rpg_rocket";
+    public Vector3 localPosition = Vector3.zero;
+    public Vector3 localEulerAngles = Vector3.zero;
+    public int count = 1;
+
+    public ItemSpawnPlacementData()
+    {
+    }
+
+    public ItemSpawnPlacementData(string id, Vector3 pos, Vector3 rot, int qty = 1)
+    {
+        itemId = id;
+        localPosition = pos;
+        localEulerAngles = rot;
+        count = Mathf.Max(1, qty);
     }
 }
 
@@ -150,11 +208,19 @@ public class RoomLayoutData
     public string roomLabel = "Room";
     public Vector3 position = Vector3.zero;
     public Vector3 rotation = Vector3.zero;
+    public Vector3 localScale = Vector3.one;
     public Vector3 dimensions = new Vector3(10f, 4f, 10f);
 
     public Color floorColor = new Color(0.25f, 0.25f, 0.28f);
     public Color wallColor = new Color(0.35f, 0.32f, 0.30f);
     public Color ceilingColor = new Color(0.20f, 0.20f, 0.22f);
+    public Material roomWallMaterial;
+
+    public bool useCustomWalls = false;
+    public List<PropPlacementData> walls = new List<PropPlacementData>();
+    public bool useCustomFloorCeiling = false;
+    public List<PropPlacementData> structuralSurfaces = new List<PropPlacementData>();
+    public bool hasCustomLights = false;
 
     public List<DoorwayDefinition> doorways = new List<DoorwayDefinition>();
     public List<LeverPlacementData> levers = new List<LeverPlacementData>();
@@ -163,6 +229,7 @@ public class RoomLayoutData
     public List<LightFixturePlacementData> lights = new List<LightFixturePlacementData>();
     public List<Vector3> coinSpawns = new List<Vector3>();
     public List<EnemyPlacementData> enemySpawns = new List<EnemyPlacementData>();
+    public List<ItemSpawnPlacementData> itemSpawns = new List<ItemSpawnPlacementData>();
     public List<Vector3> playerSpawns = new List<Vector3>();
 
     public bool hasExtractionPoint = false;
@@ -243,25 +310,19 @@ public class DungeonLayoutData : ScriptableObject
             RoomLayoutData room = rooms[r];
             for (int l = 0; l < room.levers.Count; l++)
             {
-                if (!string.IsNullOrEmpty(room.levers[l].mechanismChannel))
-                {
-                    channels.Add(room.levers[l].mechanismChannel);
-                }
+                AddChannels(channels, room.levers[l].mechanismChannel);
             }
 
             for (int d = 0; d < room.doors.Count; d++)
             {
-                if (!string.IsNullOrEmpty(room.doors[d].mechanismChannel))
-                {
-                    channels.Add(room.doors[d].mechanismChannel);
-                }
+                AddChannels(channels, room.doors[d].mechanismChannel);
             }
 
             for (int dw = 0; dw < room.doorways.Count; dw++)
             {
-                if (room.doorways[dw].hasDoor && !string.IsNullOrEmpty(room.doorways[dw].doorChannel))
+                if (room.doorways[dw].hasDoor)
                 {
-                    channels.Add(room.doorways[dw].doorChannel);
+                    AddChannels(channels, room.doorways[dw].doorChannel);
                 }
             }
         }
@@ -283,25 +344,19 @@ public class DungeonLayoutData : ScriptableObject
             RoomLayoutData room = rooms[r];
             for (int l = 0; l < room.levers.Count; l++)
             {
-                if (!string.IsNullOrEmpty(room.levers[l].mechanismChannel))
-                {
-                    leverChannels.Add(room.levers[l].mechanismChannel);
-                }
+                AddChannels(leverChannels, room.levers[l].mechanismChannel);
             }
 
             for (int d = 0; d < room.doors.Count; d++)
             {
-                if (!string.IsNullOrEmpty(room.doors[d].mechanismChannel))
-                {
-                    doorChannels.Add(room.doors[d].mechanismChannel);
-                }
+                AddChannels(doorChannels, room.doors[d].mechanismChannel);
             }
 
             for (int dw = 0; dw < room.doorways.Count; dw++)
             {
-                if (room.doorways[dw].hasDoor && !string.IsNullOrEmpty(room.doorways[dw].doorChannel))
+                if (room.doorways[dw].hasDoor)
                 {
-                    doorChannels.Add(room.doorways[dw].doorChannel);
+                    AddChannels(doorChannels, room.doorways[dw].doorChannel);
                 }
             }
         }
@@ -310,7 +365,7 @@ public class DungeonLayoutData : ScriptableObject
         {
             if (!doorChannels.Contains(leverCh))
             {
-                issues.Add($"Warning: Lever Channel '{leverCh}' has no corresponding door to open.");
+                issues.Add($"Warning: Lever Channel '{leverCh}' has no corresponding door.");
             }
         }
 
@@ -318,11 +373,20 @@ public class DungeonLayoutData : ScriptableObject
         {
             if (!leverChannels.Contains(doorCh))
             {
-                issues.Add($"Warning: Door Channel '{doorCh}' has no lever to unlock it.");
+                issues.Add($"Warning: Door Channel '{doorCh}' has no lever linked to it.");
             }
         }
 
         return issues;
+    }
+
+    private static void AddChannels(HashSet<string> target, string channelSpec)
+    {
+        string[] tokens = DungeonLever.SplitChannels(channelSpec);
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            target.Add(tokens[i]);
+        }
     }
 
 #if UNITY_EDITOR
@@ -355,12 +419,12 @@ public class DungeonLayoutData : ScriptableObject
         RoomLayoutData nCorr = layout.AddRoom("NorthCorridor", "North Corridor", new Vector3(0f, 0f, 15f), new Vector3(4f, 4f, 14f));
         nCorr.doorways.Add(new DoorwayDefinition(WallSide.South, 3.2f, 0f, false, ""));
         nCorr.doorways.Add(new DoorwayDefinition(WallSide.North, 3.2f, 0f, false, ""));
-        nCorr.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 0f), "basic_abnormality"));
+        nCorr.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 0f), "scrap_scavenger"));
 
         // 3. North Storage
         RoomLayoutData nStore = layout.AddRoom("NorthStorage", "North Storage", new Vector3(0f, 0f, 26f), new Vector3(10f, 4f, 8f));
         nStore.doorways.Add(new DoorwayDefinition(WallSide.South, 3.2f, 0f, false, ""));
-        nStore.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 0f), "basic_abnormality"));
+        nStore.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 0f), "flesh_brute"));
 
         // 4. East Corridor
         RoomLayoutData eCorr = layout.AddRoom("EastCorridor", "East Corridor", new Vector3(15f, 0f, 0f), new Vector3(14f, 4f, 4f));
@@ -370,7 +434,7 @@ public class DungeonLayoutData : ScriptableObject
         // 5. East Chamber
         RoomLayoutData eChamb = layout.AddRoom("EastChamber", "East Extraction Chamber", new Vector3(26f, 0f, 0f), new Vector3(8f, 4f, 10f));
         eChamb.doorways.Add(new DoorwayDefinition(WallSide.West, 3.2f, 0f, false, ""));
-        eChamb.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 3f), "basic_abnormality"));
+        eChamb.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 3f), "shadow_stalker"));
         eChamb.hasExtractionPoint = true;
         eChamb.extractionLocalPosition = Vector3.zero;
 
@@ -382,7 +446,7 @@ public class DungeonLayoutData : ScriptableObject
         // 7. West Dead End
         RoomLayoutData wDead = layout.AddRoom("WestDeadEnd", "West Dead End", new Vector3(-23f, 0f, 0f), new Vector3(6f, 4f, 6f));
         wDead.doorways.Add(new DoorwayDefinition(WallSide.East, 3.2f, 0f, false, ""));
-        wDead.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 0f), "basic_abnormality"));
+        wDead.enemySpawns.Add(new EnemyPlacementData(new Vector3(0f, 0.5f, 0f), "swarm_crawler"));
 
         UnityEditor.AssetDatabase.CreateAsset(layout, assetPath);
         UnityEditor.AssetDatabase.SaveAssets();

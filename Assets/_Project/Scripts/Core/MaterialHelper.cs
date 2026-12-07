@@ -38,6 +38,69 @@ public static class MaterialHelper
     }
 
     /// <summary>
+    /// Creates a URP/Standard transparent lit material with proper alpha blending enabled.
+    /// </summary>
+    public static Material CreateTransparentLitMaterial(Renderer rend, Color color)
+    {
+        Material mat = CreateLitMaterial(rend, color);
+        if (mat == null)
+        {
+            return null;
+        }
+
+        if (mat.HasProperty("_Surface"))
+        {
+            mat.SetFloat("_Surface", 1f);
+        }
+        if (mat.HasProperty("_Blend"))
+        {
+            mat.SetFloat("_Blend", 0f);
+        }
+        if (mat.HasProperty("_SrcBlend"))
+        {
+            mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        }
+        if (mat.HasProperty("_DstBlend"))
+        {
+            mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        }
+        if (mat.HasProperty("_ZWrite"))
+        {
+            mat.SetFloat("_ZWrite", 0f);
+        }
+        if (mat.HasProperty("_Mode"))
+        {
+            mat.SetFloat("_Mode", 3f);
+        }
+
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.EnableKeyword("_ALPHABLEND_ON");
+        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+        return mat;
+    }
+
+    /// <summary>
+    /// Safely applies a transparent lit material to a renderer.
+    /// </summary>
+    public static void ApplyTransparentMaterial(Renderer rend, Color color)
+    {
+        if (rend == null)
+        {
+            return;
+        }
+
+        Material mat = CreateTransparentLitMaterial(rend, color);
+        if (Application.isPlaying)
+        {
+            rend.material = mat;
+        }
+        else
+        {
+            rend.sharedMaterial = mat;
+        }
+    }
+
+    /// <summary>
     /// Safely applies a lit colored material to a renderer.
     /// Uses sharedMaterial during edit mode to prevent scene material leakage.
     /// Uses material during play mode for instance-safe rendering.

@@ -11,8 +11,183 @@ using UnityEngine;
 /// monster spawns, and extraction pads directly in the Unity Scene View.
 /// Saves and loads complete dungeon layouts directly to/from DungeonLayoutData assets.
 /// </summary>
+[InitializeOnLoad]
 public class DungeonMapBuilderTool : EditorWindow
 {
+    private const string CoopAutoWireSessionKey = "DungeonCoopPuzzleAutoWired_v1";
+
+    static DungeonMapBuilderTool()
+    {
+        EditorApplication.playModeStateChanged -= HandlePlayModeStateChanged;
+        EditorApplication.playModeStateChanged += HandlePlayModeStateChanged;
+        EditorApplication.delayCall -= EnsureUnwiredCoopRoomWiredOnce;
+        EditorApplication.delayCall += EnsureUnwiredCoopRoomWiredOnce;
+    }
+
+    private static void EnsureUnwiredCoopRoomWiredOnce()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || Application.isPlaying)
+        {
+            return;
+        }
+
+        if (SessionState.GetBool(CoopAutoWireSessionKey, false))
+        {
+            return;
+        }
+        SessionState.SetBool(CoopAutoWireSessionKey, true);
+
+        DungeonLever[] allLevers = FindObjectsByType<DungeonLever>(FindObjectsInactive.Exclude);
+        DungeonDoor[] allDoors = FindObjectsByType<DungeonDoor>(FindObjectsInactive.Exclude);
+        if (allLevers == null || allLevers.Length < 2 || allDoors == null || allDoors.Length < 3)
+        {
+            return;
+        }
+
+        DungeonLever leverA = null;
+        DungeonLever leverB = null;
+        for (int i = 0; i < allLevers.Length && leverA == null; i++)
+        {
+            DungeonLever a = allLevers[i];
+            if (a == null)
+            {
+                continue;
+            }
+            string[] tokensA = DungeonLever.SplitChannels(a.MechanismChannel);
+            if (tokensA.Length != 1 || string.Equals(tokensA[0], "MainHall_NorthGate", System.StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            for (int j = i + 1; j < allLevers.Length; j++)
+            {
+                DungeonLever b = allLevers[j];
+                if (b == null)
+                {
+                    continue;
+                }
+                string[] tokensB = DungeonLever.SplitChannels(b.MechanismChannel);
+                if (tokensB.Length == 1 &&
+                    string.Equals(tokensA[0], tokensB[0], System.StringComparison.OrdinalIgnoreCase) &&
+                    Vector3.Distance(a.transform.position, b.transform.position) <= 26f)
+                {
+                    leverA = a;
+                    leverB = b;
+                    break;
+                }
+            }
+        }
+
+        if (leverA == null || leverB == null)
+        {
+            return;
+        }
+
+        Vector3 midpoint = (leverA.transform.position + leverB.transform.position) * 0.5f;
+        DungeonDoor bigDoor = FindBigDoor(leverA, leverB, midpoint, allDoors);
+        if (bigDoor == null || !DungeonLever.ChannelsOverlap(leverA.MechanismChannel, bigDoor.MechanismChannel))
+        {
+            return;
+        }
+
+        List<DungeonDoor> unlinkedOpenEntrances = new List<DungeonDoor>();
+        for (int d = 0; d < allDoors.Length; d++)
+        {
+            DungeonDoor door = allDoors[d];
+            if (door == null || door == bigDoor || !door.StartsOpen)
+            {
+                continue;
+            }
+
+            if (Vector3.Distance(door.transform.position, midpoint) > 26f)
+            {
+                continue;
+            }
+
+            bool hasMatchingLever = false;
+            for (int l = 0; l < allLevers.Length; l++)
+            {
+                if (allLevers[l] != null && DungeonLever.ChannelsOverlap(allLevers[l].MechanismChannel, door.MechanismChannel))
+                {
+                    hasMatchingLever = true;
+                    break;
+                }
+            }
+
+            if (!hasMatchingLever)
+            {
+                unlinkedOpenEntrances.Add(door);
+            }
+        }
+
+        if (unlinkedOpenEntrances.Count < 2)
+        {
+            return;
+        }
+
+        UnityEngine.SceneManagement.Scene activeScene = EditorSceneManager.GetActiveScene();
+        bool sceneWasDirty = activeScene.isDirty;
+
+        ApplyCoopRoomWiring(leverA, leverB, bigDoor, unlinkedOpenEntrances[0], unlinkedOpenEntrances[1], out string summary);
+
+        DungeonBuilder builder = FindAnyObjectByType<DungeonBuilder>();
+        DungeonLayoutData targetAsset = (builder != null && builder.ActiveLayout != null)
+            ? builder.ActiveLayout
+            : ResolveOrCreateDefaultLayoutAsset();
+
+        if (targetAsset != null)
+        {
+            SaveSceneToLayoutAsset(targetAsset, 4f, silent: true);
+        }
+
+        if (!sceneWasDirty && activeScene.IsValid())
+        {
+            EditorSceneManager.SaveScene(activeScene);
+        }
+
+        Debug.Log($"[MapBuilder] Automatically wired Co-op Puzzle Room:\n{summary}");
+    }
+
+    private static void HandlePlayModeStateChanged(PlayModeStateChange state)
+    {
+        if (state != PlayModeStateChange.ExitingEditMode)
+        {
+            return;
+        }
+
+        DungeonBuilder builder = FindAnyObjectByType<DungeonBuilder>();
+        if (builder == null)
+        {
+            return;
+        }
+
+        if (builder.MapSource != DungeonMapSource.DesignedAsset &&
+            builder.MapSource != DungeonMapSource.AutoDetect)
+        {
+            return;
+        }
+
+        DungeonRoom[] sceneRooms = FindObjectsByType<DungeonRoom>(FindObjectsInactive.Exclude);
+        DungeonDoor[] sceneDoors = FindObjectsByType<DungeonDoor>(FindObjectsInactive.Exclude);
+        DungeonLever[] sceneLevers = FindObjectsByType<DungeonLever>(FindObjectsInactive.Exclude);
+
+        // Do not overwrite layout asset if the scene preview was intentionally cleared
+        if ((sceneRooms == null || sceneRooms.Length == 0) &&
+            (sceneDoors == null || sceneDoors.Length == 0) &&
+            (sceneLevers == null || sceneLevers.Length == 0))
+        {
+            return;
+        }
+
+        DungeonLayoutData targetAsset = builder.ActiveLayout != null
+            ? builder.ActiveLayout
+            : ResolveOrCreateDefaultLayoutAsset();
+
+        if (targetAsset != null)
+        {
+            SaveSceneToLayoutAsset(targetAsset, 4f, silent: true);
+        }
+    }
     public enum BuilderToolMode
     {
         Select = 0,
@@ -23,7 +198,8 @@ public class DungeonMapBuilderTool : EditorWindow
         Enemy = 4,
         ExtractionPad = 5,
         PlayerSpawn = 6,
-        Erase = 7
+        Erase = 7,
+        FoundItem = 8
     }
 
     public enum PropPlacementType
@@ -68,6 +244,7 @@ public class DungeonMapBuilderTool : EditorWindow
     private string activeChannel = "MainHall_NorthGate";
     private float leverResetDelay = 0f;
     private bool doorStartsOpen = false;
+    private bool doorLatchOnceTriggered = false;
 
     // Grid snapping & rotation
     private bool snapToGrid = true;
@@ -75,11 +252,19 @@ public class DungeonMapBuilderTool : EditorWindow
     private float placementRotationY = 0f;
 
     // Monster Archetype selection
-    private string selectedEnemyId = "basic_abnormality";
+    private string selectedEnemyId = "flesh_brute";
     private int enemyArchetypeIndex = 0;
     private string[] availableEnemyIds = new string[]
     {
-        "basic_abnormality"
+        "flesh_brute"
+    };
+
+    // Found Item selection
+    private string selectedFoundItemId = "rpg_rocket";
+    private int foundItemIndex = 0;
+    private string[] availableFoundItemIds = new string[]
+    {
+        "rpg_rocket"
     };
 
     // Layout asset link
@@ -103,6 +288,7 @@ public class DungeonMapBuilderTool : EditorWindow
         SceneView.duringSceneGui += OnSceneGUI;
         LoadPrefabs();
         RefreshEnemyArchetypes();
+        RefreshFoundItems();
         ApplyPresetDoorwayDefaults(roomPreset);
 
         if (targetLayoutAsset == null)
@@ -126,11 +312,20 @@ public class DungeonMapBuilderTool : EditorWindow
         SceneView.duringSceneGui -= OnSceneGUI;
     }
 
+    private void OnSelectionChange()
+    {
+        Repaint();
+    }
+
     private void LoadPrefabs()
     {
         doorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Dungeon/DoorPrefab.prefab");
         leverPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Dungeon/LeverPrefab.prefab");
-        enemyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Entities/EnemyPrefab.prefab");
+        enemyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Entities/Enemy_FleshBrute.prefab");
+        if (enemyPrefab == null)
+        {
+            enemyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Entities/EnemyPrefab.prefab");
+        }
 
         if (doorPrefab == null)
         {
@@ -151,10 +346,55 @@ public class DungeonMapBuilderTool : EditorWindow
         if (enemies != null && enemies.Count > 0)
         {
             availableEnemyIds = new string[enemies.Count];
+            int matchedIndex = -1;
             for (int i = 0; i < enemies.Count; i++)
             {
                 availableEnemyIds[i] = enemies[i].enemyId;
+                if (availableEnemyIds[i] == selectedEnemyId)
+                {
+                    matchedIndex = i;
+                }
             }
+
+            if (matchedIndex < 0)
+            {
+                enemyArchetypeIndex = 0;
+                selectedEnemyId = availableEnemyIds[0];
+            }
+            else
+            {
+                enemyArchetypeIndex = matchedIndex;
+            }
+        }
+    }
+
+    private void RefreshFoundItems()
+    {
+        ItemRegistry.Initialize();
+        List<string> ids = new List<string> { "rpg_rocket" };
+        List<ItemData> allItems = ItemRegistry.GetAllItems();
+        if (allItems != null)
+        {
+            for (int i = 0; i < allItems.Count; i++)
+            {
+                ItemData item = allItems[i];
+                if (item != null && !string.IsNullOrEmpty(item.ItemId) && !ids.Contains(item.ItemId))
+                {
+                    ids.Add(item.ItemId);
+                }
+            }
+        }
+
+        availableFoundItemIds = ids.ToArray();
+        int matchedIndex = ids.IndexOf(selectedFoundItemId);
+        if (matchedIndex < 0)
+        {
+            foundItemIndex = 0;
+            selectedFoundItemId = availableFoundItemIds[0];
+        }
+        else
+        {
+            foundItemIndex = matchedIndex;
         }
     }
 
@@ -206,6 +446,7 @@ public class DungeonMapBuilderTool : EditorWindow
 
         EditorGUILayout.BeginHorizontal();
         DrawToolButton("🚩 Player Spawn", BuilderToolMode.PlayerSpawn, new Color(0.5f, 0.7f, 1f));
+        DrawToolButton("🚀 Found Item", BuilderToolMode.FoundItem, new Color(1f, 0.6f, 0.2f));
         DrawToolButton("🧹 Erase", BuilderToolMode.Erase, new Color(1f, 0.3f, 0.3f));
         EditorGUILayout.EndHorizontal();
     }
@@ -258,9 +499,10 @@ public class DungeonMapBuilderTool : EditorWindow
                 break;
 
             case BuilderToolMode.Door:
-                activeChannel = EditorGUILayout.TextField("Lever Channel", activeChannel);
-                doorStartsOpen = EditorGUILayout.Toggle("Start Open", doorStartsOpen);
-                EditorGUILayout.HelpBox("Click any doorway opening to place an unlockable blast door.", MessageType.None);
+                activeChannel = EditorGUILayout.TextField("Lever Channel(s)", activeChannel);
+                doorStartsOpen = EditorGUILayout.Toggle("Start Open (Close on Lever)", doorStartsOpen);
+                doorLatchOnceTriggered = EditorGUILayout.Toggle("Stay Triggered (One-Time)", doorLatchOnceTriggered);
+                EditorGUILayout.HelpBox("Click any doorway opening to place a blast door. Share one channel across multiple doors (or separate multiple channels with commas) to link several doors. Enable 'Start Open' to close the door when flicked, and 'Stay Triggered' so a Vault/Big Door stays open permanently once unlocked.", MessageType.None);
                 break;
 
             case BuilderToolMode.Prop:
@@ -270,9 +512,9 @@ public class DungeonMapBuilderTool : EditorWindow
                 switch (selectedPropType)
                 {
                     case PropPlacementType.SecurityLever:
-                        activeChannel = EditorGUILayout.TextField("Target Channel", activeChannel);
+                        activeChannel = EditorGUILayout.TextField("Target Channel(s)", activeChannel);
                         leverResetDelay = EditorGUILayout.FloatField("Reset Delay (0 = Toggle)", leverResetDelay);
-                        EditorGUILayout.HelpBox("Click near any wall to place a lever automatically snapped flush against the wall.", MessageType.None);
+                        EditorGUILayout.HelpBox("Click near any wall to place a lever. Give multiple doors the same channel, or enter comma-separated channels (e.g. GateA, GateB) to activate multiple doors.", MessageType.None);
                         break;
 
                     case PropPlacementType.FluorescentCeilingLight:
@@ -313,17 +555,157 @@ public class DungeonMapBuilderTool : EditorWindow
                 }
                 break;
 
+            case BuilderToolMode.FoundItem:
+                if (availableFoundItemIds == null || availableFoundItemIds.Length == 0)
+                {
+                    RefreshFoundItems();
+                }
+                if (availableFoundItemIds != null && availableFoundItemIds.Length > 0)
+                {
+                    foundItemIndex = EditorGUILayout.Popup("Found Item", foundItemIndex, availableFoundItemIds);
+                    selectedFoundItemId = availableFoundItemIds[Mathf.Clamp(foundItemIndex, 0, availableFoundItemIds.Length - 1)];
+                }
+                EditorGUILayout.HelpBox(
+                    "Click anywhere on a floor, crate, or room surface to spawn a found item pickup (defaults to 'rpg_rocket'). Spawns fresh each expedition and never drops from enemies.",
+                    MessageType.None
+                );
+                break;
+
             case BuilderToolMode.Erase:
                 EditorGUILayout.HelpBox("Click any placed object in the Scene View to delete it.", MessageType.Warning);
                 break;
 
             case BuilderToolMode.Select:
             default:
-                EditorGUILayout.HelpBox("Select mode active. Click any tool above to start placing objects.", MessageType.None);
+                EditorGUILayout.HelpBox("Select mode active. Click any tool above to start placing objects, or select a placed Door/Lever below to edit.", MessageType.None);
+                DrawSelectedMechanismInspector();
                 break;
         }
 
         EditorGUILayout.EndVertical();
+    }
+
+    private void DrawSelectedMechanismInspector()
+    {
+        if (Selection.activeGameObject == null)
+        {
+            return;
+        }
+
+        DungeonDoor selectedDoor = Selection.activeGameObject.GetComponentInParent<DungeonDoor>();
+        if (selectedDoor != null)
+        {
+            EditorGUILayout.Space(4f);
+            EditorGUILayout.LabelField("Selected Blast Door", EditorStyles.boldLabel);
+
+            EditorGUI.BeginChangeCheck();
+            string newChannel = EditorGUILayout.TextField("Lever Channel(s)", selectedDoor.MechanismChannel);
+            bool newStartOpen = EditorGUILayout.Toggle("Start Open (Close on Lever)", selectedDoor.StartsOpen);
+            bool newLatch = EditorGUILayout.Toggle("Stay Triggered (One-Time)", selectedDoor.LatchOnceTriggered);
+            int newRequired = EditorGUILayout.IntField("Required Levers (0 = All)", selectedDoor.RequiredLevers);
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(selectedDoor, "Edit Blast Door Settings");
+                selectedDoor.SetMechanismChannel(newChannel);
+                selectedDoor.SetRequiredLevers(Mathf.Max(0, newRequired));
+                selectedDoor.SetLatchOnceTriggered(newLatch);
+                selectedDoor.SetStartsOpen(newStartOpen);
+                EditorUtility.SetDirty(selectedDoor);
+                SceneView.RepaintAll();
+            }
+
+            DrawLinkedLeversReadout(selectedDoor);
+            DrawAutoWireCoopButton();
+            return;
+        }
+
+        DungeonLever selectedLever = Selection.activeGameObject.GetComponentInParent<DungeonLever>();
+        if (selectedLever != null)
+        {
+            EditorGUILayout.Space(4f);
+            EditorGUILayout.LabelField("Selected Security Lever", EditorStyles.boldLabel);
+
+            EditorGUI.BeginChangeCheck();
+            string newChannel = EditorGUILayout.TextField("Target Channel(s)", selectedLever.MechanismChannel);
+            float newDelay = EditorGUILayout.FloatField("Reset Delay (0 = Toggle)", selectedLever.ResetDelay);
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(selectedLever, "Edit Security Lever Settings");
+                selectedLever.SetMechanismChannel(newChannel);
+                selectedLever.SetResetDelay(newDelay);
+                EditorUtility.SetDirty(selectedLever);
+                SceneView.RepaintAll();
+            }
+
+            DrawLinkedDoorsReadout(selectedLever);
+            DrawAutoWireCoopButton();
+        }
+    }
+
+    private void DrawLinkedDoorsReadout(DungeonLever lever)
+    {
+        DungeonDoor[] allDoors = FindObjectsByType<DungeonDoor>(FindObjectsInactive.Exclude);
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        int count = 0;
+
+        if (allDoors != null && !string.IsNullOrEmpty(lever.MechanismChannel))
+        {
+            for (int i = 0; i < allDoors.Length; i++)
+            {
+                DungeonDoor door = allDoors[i];
+                if (door != null && DungeonLever.ChannelsOverlap(lever.MechanismChannel, door.MechanismChannel))
+                {
+                    count++;
+                    string behavior = door.StartsOpen ? "Starts OPEN -> Closes" : "Starts CLOSED -> Opens";
+                    if (door.LatchOnceTriggered)
+                    {
+                        behavior += " (One-Time)";
+                    }
+                    sb.AppendLine($"• {door.name} [{door.MechanismChannel}] ({behavior})");
+                }
+            }
+        }
+
+        string msg = count > 0
+            ? $"Linked Doors ({count}):\n{sb.ToString().TrimEnd()}"
+            : "Linked Doors (0): No doors match this lever's Target Channel(s).";
+        EditorGUILayout.HelpBox(msg, count > 0 ? MessageType.Info : MessageType.Warning);
+    }
+
+    private void DrawLinkedLeversReadout(DungeonDoor door)
+    {
+        DungeonLever[] allLevers = FindObjectsByType<DungeonLever>(FindObjectsInactive.Exclude);
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        int count = 0;
+
+        if (allLevers != null && !string.IsNullOrEmpty(door.MechanismChannel))
+        {
+            for (int i = 0; i < allLevers.Length; i++)
+            {
+                DungeonLever lever = allLevers[i];
+                if (lever != null && DungeonLever.ChannelsOverlap(lever.MechanismChannel, door.MechanismChannel))
+                {
+                    count++;
+                    sb.AppendLine($"• {lever.name} [{lever.MechanismChannel}]");
+                }
+            }
+        }
+
+        string msg = count > 0
+            ? $"Linked Levers ({count}):\n{sb.ToString().TrimEnd()}"
+            : "Linked Levers (0): No levers target this door's Lever Channel(s).";
+        EditorGUILayout.HelpBox(msg, count > 0 ? MessageType.Info : MessageType.Warning);
+    }
+
+    private void DrawAutoWireCoopButton()
+    {
+        EditorGUILayout.Space(4f);
+        GUI.backgroundColor = new Color(0.25f, 0.85f, 1f);
+        if (GUILayout.Button("🤝 Auto-Wire Selected 2-Player Co-op Room", GUILayout.Height(26f)))
+        {
+            AutoWireCoopRoomFromWindow();
+        }
+        GUI.backgroundColor = Color.white;
     }
 
     private void DrawPresetDescription(ThematicRoomPreset preset)
@@ -448,6 +830,14 @@ public class DungeonMapBuilderTool : EditorWindow
             $"Doors and Levers placed with channel '{activeChannel}' automatically link together. Dotted glowing lines in the Scene View visualize active links.",
             MessageType.None
         );
+
+        GUI.backgroundColor = new Color(0.25f, 0.85f, 1f);
+        if (GUILayout.Button("🤝 Auto-Wire Co-op Room (Select Any Lever or Door)", GUILayout.Height(26f)))
+        {
+            AutoWireCoopRoomFromWindow();
+        }
+        GUI.backgroundColor = Color.white;
+
         EditorGUILayout.EndVertical();
     }
 
@@ -617,6 +1007,7 @@ public class DungeonMapBuilderTool : EditorWindow
             selectedPropType = (PropPlacementType)EditorGUILayout.EnumPopup(selectedPropType, EditorStyles.toolbarDropDown, GUILayout.Width(140f));
         }
         DrawSceneToolbarButton("Monster", BuilderToolMode.Enemy);
+        DrawSceneToolbarButton("Item", BuilderToolMode.FoundItem);
         DrawSceneToolbarButton("Extraction", BuilderToolMode.ExtractionPad);
         DrawSceneToolbarButton("Erase", BuilderToolMode.Erase);
 
@@ -685,6 +1076,26 @@ public class DungeonMapBuilderTool : EditorWindow
             doorStartsOpen = GUILayout.Toggle(doorStartsOpen, "Start Open", EditorStyles.toolbarButton, GUILayout.Width(76f));
             GUILayout.Space(10f);
             EditorGUILayout.LabelField("✨ Magnetic Snap: Move mouse near doorway opening to auto-align", EditorStyles.miniLabel);
+            EditorGUILayout.EndHorizontal();
+            GUILayout.EndArea();
+        }
+        else if (currentMode == BuilderToolMode.FoundItem)
+        {
+            if (availableFoundItemIds == null || availableFoundItemIds.Length == 0)
+            {
+                RefreshFoundItems();
+            }
+
+            GUILayout.BeginArea(new Rect(12f, 44f, barWidth, 26f));
+            EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
+            EditorGUILayout.LabelField("Found Item:", EditorStyles.miniBoldLabel, GUILayout.Width(72f));
+            if (availableFoundItemIds != null && availableFoundItemIds.Length > 0)
+            {
+                foundItemIndex = EditorGUILayout.Popup(foundItemIndex, availableFoundItemIds, EditorStyles.toolbarPopup, GUILayout.Width(170f));
+                selectedFoundItemId = availableFoundItemIds[Mathf.Clamp(foundItemIndex, 0, availableFoundItemIds.Length - 1)];
+            }
+            GUILayout.Space(10f);
+            EditorGUILayout.LabelField("Click any floor/crate to place a found pickup spawn (default: rpg_rocket)", EditorStyles.miniLabel);
             EditorGUILayout.EndHorizontal();
             GUILayout.EndArea();
         }
@@ -878,6 +1289,16 @@ public class DungeonMapBuilderTool : EditorWindow
                 Handles.DrawWireCube(pos + Vector3.up * 1f, new Vector3(0.6f, 2f, 0.6f));
                 break;
 
+            case BuilderToolMode.FoundItem:
+                Handles.color = new Color(1f, 0.6f, 0.2f, 0.95f);
+                Matrix4x4 savedItemM = Handles.matrix;
+                Handles.matrix = Matrix4x4.TRS(pos + Vector3.up * 0.22f, rot, Vector3.one);
+                Handles.DrawWireCube(Vector3.zero, new Vector3(0.22f, 0.22f, 0.54f));
+                Handles.matrix = savedItemM;
+                Handles.color = new Color(1f, 0.6f, 0.2f, 0.35f);
+                Handles.DrawWireDisc(pos + Vector3.up * 0.04f, Vector3.up, 0.45f);
+                break;
+
             case BuilderToolMode.Erase:
                 Handles.color = new Color(1f, 0.15f, 0.15f, 0.9f);
                 Handles.DrawWireDisc(pos + Vector3.up * 0.1f, Vector3.up, 1.2f);
@@ -911,10 +1332,29 @@ public class DungeonMapBuilderTool : EditorWindow
                     continue;
                 }
 
-                if (string.Equals(lever.MechanismChannel, door.MechanismChannel, System.StringComparison.OrdinalIgnoreCase))
+                if (DungeonLever.ChannelsOverlap(lever.MechanismChannel, door.MechanismChannel))
                 {
-                    Handles.color = new Color(0.3f, 1f, 0.4f, 0.85f);
-                    Handles.DrawDottedLine(lever.transform.position, door.transform.position, 4f);
+                    bool isSelectedLink = Selection.activeGameObject != null &&
+                        (Selection.activeGameObject.transform.IsChildOf(lever.transform) ||
+                         lever.transform.IsChildOf(Selection.activeGameObject.transform) ||
+                         Selection.activeGameObject.transform.IsChildOf(door.transform) ||
+                         door.transform.IsChildOf(Selection.activeGameObject.transform));
+
+                    Color lineColor = door.StartsOpen
+                        ? new Color(1f, 0.55f, 0.2f, isSelectedLink ? 1f : 0.85f)
+                        : new Color(0.3f, 1f, 0.4f, isSelectedLink ? 1f : 0.85f);
+
+                    Handles.color = lineColor;
+                    Vector3 start = lever.transform.position;
+                    Vector3 end = door.transform.position + Vector3.up * 1.4f;
+                    Handles.DrawDottedLine(start, end, 4f);
+
+                    if (isSelectedLink)
+                    {
+                        Vector3 mid = (start + end) * 0.5f + Vector3.up * 0.2f;
+                        string linkTag = door.StartsOpen ? "CLOSES DOOR" : "OPENS DOOR";
+                        Handles.Label(mid, linkTag);
+                    }
                 }
             }
         }
@@ -984,6 +1424,10 @@ public class DungeonMapBuilderTool : EditorWindow
 
             case BuilderToolMode.PlayerSpawn:
                 PlacePlayerSpawn(parentObj, pos);
+                break;
+
+            case BuilderToolMode.FoundItem:
+                PlaceFoundItem(parentObj, pos, rot);
                 break;
         }
     }
@@ -1236,7 +1680,7 @@ public class DungeonMapBuilderTool : EditorWindow
         DungeonDoor door = doorObj.GetComponent<DungeonDoor>();
         if (door != null)
         {
-            door.Configure($"Blast Door [{activeChannel}]", activeChannel, doorStartsOpen);
+            door.Configure($"Blast Door [{activeChannel}]", activeChannel, doorStartsOpen, 0, doorLatchOnceTriggered);
         }
 
         Undo.RegisterCreatedObjectUndo(doorObj, "Place Blast Door");
@@ -1368,6 +1812,7 @@ public class DungeonMapBuilderTool : EditorWindow
         if (lever != null)
         {
             lever.SetMechanismChannel(activeChannel);
+            lever.SetResetDelay(leverResetDelay);
         }
 
         Undo.RegisterCreatedObjectUndo(leverObj, "Place Lever");
@@ -1451,26 +1896,17 @@ public class DungeonMapBuilderTool : EditorWindow
 
     private void PlaceExtractionPad(GameObject parent, Vector3 pos)
     {
-        GameObject pad = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        pad.name = "ExtractionPoint";
-        pad.transform.SetParent(parent.transform, false);
+        GameObject pad = new GameObject("ExtractionPoint");
+        if (parent != null)
+        {
+            pad.transform.SetParent(parent.transform, false);
+        }
         pad.transform.position = new Vector3(pos.x, pos.y + 0.05f, pos.z);
         pad.transform.localRotation = Quaternion.identity;
-        pad.transform.localScale = new Vector3(3f, 0.1f, 3f);
+        pad.transform.localScale = Vector3.one;
 
-        Renderer rend = pad.GetComponent<Renderer>();
-        if (rend != null)
-        {
-            MaterialHelper.ApplyMaterial(rend, new Color(0.1f, 0.85f, 0.4f, 0.6f));
-        }
-
-        Collider col = pad.GetComponent<Collider>();
-        if (col != null)
-        {
-            col.isTrigger = true;
-        }
-
-        pad.AddComponent<ExtractionPoint>();
+        ExtractionPoint ep = pad.AddComponent<ExtractionPoint>();
+        ep.EnsureContainmentEnclosure(false);
 
         Undo.RegisterCreatedObjectUndo(pad, "Place Extraction Pad");
         Selection.activeGameObject = pad;
@@ -1487,6 +1923,29 @@ public class DungeonMapBuilderTool : EditorWindow
         Selection.activeGameObject = marker;
     }
 
+    private void PlaceFoundItem(GameObject parent, Vector3 pos, Quaternion rot)
+    {
+        string targetId = string.IsNullOrEmpty(selectedFoundItemId) ? "rpg_rocket" : selectedFoundItemId;
+        GameObject marker = SpawnFoundItemMarkerInScene(parent, pos, rot, targetId);
+        Undo.RegisterCreatedObjectUndo(marker, "Place Found Item");
+        Selection.activeGameObject = marker;
+    }
+
+    private static GameObject SpawnFoundItemMarkerInScene(GameObject parent, Vector3 pos, Quaternion rot, string itemId)
+    {
+        GameObject marker = new GameObject($"ItemSpawn_{itemId}");
+        if (parent != null)
+        {
+            marker.transform.SetParent(parent.transform, false);
+        }
+        marker.transform.position = new Vector3(pos.x, pos.y + 0.22f, pos.z);
+        marker.transform.rotation = rot;
+
+        WorldItemSpawner spawner = marker.AddComponent<WorldItemSpawner>();
+        spawner.Configure(itemId, 1);
+        return marker;
+    }
+
     private void ExecuteEraseAt(Vector3 clickPos)
     {
         Collider[] hits = Physics.OverlapSphere(clickPos, 1.5f);
@@ -1495,13 +1954,14 @@ public class DungeonMapBuilderTool : EditorWindow
             return;
         }
 
+        // First prioritize specific placed items, doors, levers, enemies, and extraction pads before whole rooms
         GameObject targetToDelete = null;
         for (int i = 0; i < hits.Length; i++)
         {
             Transform tr = hits[i].transform;
-            if (tr.GetComponentInParent<DungeonRoom>() != null)
+            if (tr.GetComponentInParent<WorldItemSpawner>() != null)
             {
-                targetToDelete = tr.GetComponentInParent<DungeonRoom>().gameObject;
+                targetToDelete = tr.GetComponentInParent<WorldItemSpawner>().gameObject;
                 break;
             }
             if (tr.GetComponentInParent<DungeonDoor>() != null)
@@ -1526,6 +1986,19 @@ public class DungeonMapBuilderTool : EditorWindow
             }
         }
 
+        if (targetToDelete == null)
+        {
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Transform tr = hits[i].transform;
+                if (tr.GetComponentInParent<DungeonRoom>() != null)
+                {
+                    targetToDelete = tr.GetComponentInParent<DungeonRoom>().gameObject;
+                    break;
+                }
+            }
+        }
+
         if (targetToDelete != null)
         {
             Undo.DestroyObjectImmediate(targetToDelete);
@@ -1541,6 +2014,13 @@ public class DungeonMapBuilderTool : EditorWindow
         cube.transform.localRotation = Quaternion.identity;
         cube.transform.localScale = scale;
         cube.isStatic = true;
+
+        // Prevent ceilings from baking walkable NavMesh surfaces on top of rooms
+        if (name.IndexOf("Ceiling", System.StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            Unity.AI.Navigation.NavMeshModifier ceilingMod = cube.AddComponent<Unity.AI.Navigation.NavMeshModifier>();
+            ceilingMod.ignoreFromBuild = true;
+        }
 
         Renderer rend = cube.GetComponent<Renderer>();
         if (rend != null)
@@ -1565,8 +2045,8 @@ public class DungeonMapBuilderTool : EditorWindow
     // ── Saving, Loading & Export ─────────────────────────────────────────────
 
     /// <summary>
-    /// Scans the entire scene for placed rooms, blast doors, wall levers,
-    /// monsters, player spawns, and extraction points.
+    /// Scans the entire scene for placed rooms, custom/edited walls, surfaces, blast doors,
+    /// wall levers, monsters, player spawns, props, and extraction points.
     /// Serializes everything into the active DungeonLayoutData asset and binds it
     /// to the scene's DungeonBuilder so it loads immediately when clicking Play.
     /// </summary>
@@ -1580,7 +2060,17 @@ public class DungeonMapBuilderTool : EditorWindow
             return;
         }
 
-        targetLayoutAsset.rooms.Clear();
+        SaveSceneToLayoutAsset(targetLayoutAsset, wallHeight, silent: false);
+    }
+
+    public static void SaveSceneToLayoutAsset(DungeonLayoutData targetAsset, float fallbackWallHeight, bool silent)
+    {
+        if (targetAsset == null)
+        {
+            return;
+        }
+
+        targetAsset.rooms.Clear();
 
         DungeonRoom[] sceneRooms = FindObjectsByType<DungeonRoom>(FindObjectsInactive.Exclude);
         Dictionary<DungeonRoom, RoomLayoutData> roomDataMap = new Dictionary<DungeonRoom, RoomLayoutData>();
@@ -1588,7 +2078,24 @@ public class DungeonMapBuilderTool : EditorWindow
         for (int r = 0; r < sceneRooms.Length; r++)
         {
             DungeonRoom sr = sceneRooms[r];
-            RoomLayoutData data = targetLayoutAsset.AddRoom(sr.RoomId, sr.RoomLabel, sr.transform.position, sr.transform.eulerAngles, sr.Dimensions);
+            Vector3 dims = sr.Dimensions;
+            if (dims.y <= 0f)
+            {
+                dims.y = fallbackWallHeight;
+            }
+
+            RoomLayoutData data = targetAsset.AddRoom(
+                sr.RoomId,
+                sr.RoomLabel,
+                sr.transform.position,
+                sr.transform.eulerAngles,
+                dims
+            );
+            data.localScale = sr.transform.localScale;
+            data.roomWallMaterial = sr.RoomWallMaterial;
+            data.hasCustomLights = true;
+            data.useCustomWalls = true;
+            data.useCustomFloorCeiling = true;
 
             if (sr.Doorways != null)
             {
@@ -1605,7 +2112,10 @@ public class DungeonMapBuilderTool : EditorWindow
         RoomLayoutData fallbackRoom = null;
         if (sceneRooms.Length == 0)
         {
-            fallbackRoom = targetLayoutAsset.AddRoom("MainArea", "Main Facility Area", Vector3.zero, Vector3.zero, new Vector3(40f, wallHeight, 40f));
+            fallbackRoom = targetAsset.AddRoom("MainArea", "Main Facility Area", Vector3.zero, Vector3.zero, new Vector3(40f, fallbackWallHeight, 40f));
+            fallbackRoom.hasCustomLights = true;
+            fallbackRoom.useCustomWalls = true;
+            fallbackRoom.useCustomFloorCeiling = true;
         }
 
         // 1. Scan and save all Blast Doors in the scene
@@ -1618,13 +2128,17 @@ public class DungeonMapBuilderTool : EditorWindow
 
             Vector3 localPos = hostRoom != null ? hostRoom.transform.InverseTransformPoint(door.transform.position) : door.transform.position;
             Vector3 localEuler = hostRoom != null ? (Quaternion.Inverse(hostRoom.transform.rotation) * door.transform.rotation).eulerAngles : door.transform.eulerAngles;
+            Vector3 relScale = ComputeRelativeScale(door.transform, hostRoom);
 
             rData.doors.Add(new DoorPlacementData(
                 door.DoorName,
                 localPos,
                 localEuler,
                 door.MechanismChannel,
-                door.IsOpen.Value
+                door.StartsOpen,
+                door.LatchOnceTriggered,
+                relScale,
+                door.RequiredLevers
             ));
         }
 
@@ -1638,13 +2152,16 @@ public class DungeonMapBuilderTool : EditorWindow
 
             Vector3 localPos = hostRoom != null ? hostRoom.transform.InverseTransformPoint(lever.transform.position) : lever.transform.position;
             Vector3 localEuler = hostRoom != null ? (Quaternion.Inverse(hostRoom.transform.rotation) * lever.transform.rotation).eulerAngles : lever.transform.eulerAngles;
+            Vector3 relScale = ComputeRelativeScale(lever.transform, hostRoom);
 
             rData.levers.Add(new LeverPlacementData(
-                lever.name,
+                lever.LeverName,
                 localPos,
                 localEuler,
                 lever.MechanismChannel,
-                0f
+                lever.ResetDelay,
+                relScale,
+                lever.Toggleable
             ));
         }
 
@@ -1660,6 +2177,25 @@ public class DungeonMapBuilderTool : EditorWindow
             string id = DungeonBuilder.ResolveEnemyArchetypeId(enemy.gameObject.name);
 
             rData.enemySpawns.Add(new EnemyPlacementData(localPos, id));
+        }
+
+        // 4. Scan and save all Found Item Spawners (e.g. RPG Rockets)
+        WorldItemSpawner[] itemSpawners = FindObjectsByType<WorldItemSpawner>(FindObjectsInactive.Exclude);
+        for (int it = 0; it < itemSpawners.Length; it++)
+        {
+            WorldItemSpawner spawner = itemSpawners[it];
+            if (spawner == null || string.IsNullOrEmpty(spawner.ItemId))
+            {
+                continue;
+            }
+
+            DungeonRoom hostRoom = spawner.GetComponentInParent<DungeonRoom>() ?? FindClosestRoom(spawner.transform.position, sceneRooms);
+            RoomLayoutData rData = hostRoom != null ? roomDataMap[hostRoom] : fallbackRoom;
+
+            Vector3 localPos = hostRoom != null ? hostRoom.transform.InverseTransformPoint(spawner.transform.position) : spawner.transform.position;
+            Vector3 localEuler = hostRoom != null ? (Quaternion.Inverse(hostRoom.transform.rotation) * spawner.transform.rotation).eulerAngles : spawner.transform.eulerAngles;
+
+            rData.itemSpawns.Add(new ItemSpawnPlacementData(spawner.ItemId, localPos, localEuler, spawner.Count));
         }
 
         // 5. Scan and save Extraction Point
@@ -1687,51 +2223,41 @@ public class DungeonMapBuilderTool : EditorWindow
             }
         }
 
-        // 7. Scan and save room props / pillars / custom geometry
+        // 7. Scan and save room walls, floor/ceiling surfaces, pillars, and custom props
         for (int r = 0; r < sceneRooms.Length; r++)
         {
             DungeonRoom sr = sceneRooms[r];
             RoomLayoutData rData = roomDataMap[sr];
+            bool capturedWallColor = false;
 
             for (int i = 0; i < sr.transform.childCount; i++)
             {
                 Transform child = sr.transform.GetChild(i);
-                string cName = child.name;
-
-                if (cName == "Floor" || cName == "Ceiling" || cName.StartsWith("Wall") ||
-                    cName.StartsWith("Socket_") || cName.StartsWith("BlastDoor") ||
-                    cName.StartsWith("Lever") ||
-                    cName.StartsWith("Enemy") || cName.StartsWith("PlayerSpawn") ||
-                    cName == "ExtractionPoint" ||
-                    cName.StartsWith("CeilingLight") || cName.StartsWith("EmergencyBulkhead") ||
-                    cName.StartsWith("WarningStrobe") || cName == "Housing" || cName == "Bulb" || cName == "LightSource")
+                if (!child.gameObject.activeInHierarchy)
                 {
                     continue;
                 }
 
-                if (child.GetComponent<DungeonDoor>() != null || child.GetComponent<DungeonLever>() != null ||
-                    child.GetComponent<EnemyHealth>() != null ||
-                    child.GetComponent<ExtractionPoint>() != null ||
-                    child.GetComponent<FacilityLightFixture>() != null ||
-                    child.GetComponentInParent<FacilityLightFixture>() != null)
+                ClassifyAndSaveGeometryChild(child, sr, rData, ref capturedWallColor);
+            }
+        }
+
+        // Also capture any loose walls/props placed directly under Dungeon root outside a DungeonRoom
+        GameObject dungeonRoot = GameObject.Find("Dungeon");
+        if (dungeonRoot != null)
+        {
+            for (int i = 0; i < dungeonRoot.transform.childCount; i++)
+            {
+                Transform child = dungeonRoot.transform.GetChild(i);
+                if (!child.gameObject.activeInHierarchy || child.GetComponent<DungeonRoom>() != null)
                 {
                     continue;
                 }
 
-                Color col = rData.wallColor;
-                Renderer rend = child.GetComponent<Renderer>();
-                if (rend != null && rend.sharedMaterial != null)
-                {
-                    col = rend.sharedMaterial.color;
-                }
-
-                rData.props.Add(new PropPlacementData(
-                    child.name,
-                    child.localPosition,
-                    child.localEulerAngles,
-                    child.localScale,
-                    col
-                ));
+                DungeonRoom hostRoom = FindClosestRoom(child.position, sceneRooms);
+                RoomLayoutData rData = hostRoom != null ? roomDataMap[hostRoom] : fallbackRoom;
+                bool ignored = false;
+                ClassifyAndSaveGeometryChild(child, hostRoom, rData, ref ignored);
             }
         }
 
@@ -1759,38 +2285,181 @@ public class DungeonMapBuilderTool : EditorWindow
         DungeonBuilder builder = FindAnyObjectByType<DungeonBuilder>();
         if (builder != null)
         {
-            builder.ActiveLayout = targetLayoutAsset;
+            builder.ActiveLayout = targetAsset;
             builder.MapSource = DungeonMapSource.DesignedAsset;
             EditorUtility.SetDirty(builder);
         }
 
-        EditorUtility.SetDirty(targetLayoutAsset);
+        EditorUtility.SetDirty(targetAsset);
         AssetDatabase.SaveAssets();
 
-        // Also ensure runtime Resources copy is kept in sync for standalone builds
-        string assetPath = AssetDatabase.GetAssetPath(targetLayoutAsset);
-        string resourcesCopyPath = "Assets/_Project/Resources/Dungeon/DefaultDungeonLayout.asset";
-        if (!string.IsNullOrEmpty(assetPath) && assetPath != resourcesCopyPath && targetLayoutAsset.name == "DefaultDungeonLayout")
+        // Sync both ScriptableObjects and Resources copies of DefaultDungeonLayout cleanly
+        SyncDefaultLayoutCopies(targetAsset);
+
+        if (!silent)
         {
-            if (System.IO.File.Exists(assetPath))
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+            EditorSceneManager.SaveOpenScenes();
+
+            if (SceneView.lastActiveSceneView != null)
             {
-                System.IO.File.Copy(assetPath, resourcesCopyPath, true);
-                AssetDatabase.ImportAsset(resourcesCopyPath);
+                SceneView.lastActiveSceneView.ShowNotification(new GUIContent($"💾 Saved Map: '{targetAsset.layoutName}'"));
             }
+            EditorApplication.Beep();
         }
 
-        // Mark active scene dirty and persist scene so changes persist into Play Mode
-        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
-        EditorSceneManager.SaveOpenScenes();
+        Debug.Log($"[MapBuilder] {(silent ? "Auto-synced" : "Saved")} map '{targetAsset.layoutName}' ({targetAsset.rooms.Count} rooms, {doors.Length} doors, {levers.Length} levers, {enemies.Length} monsters)!");
+    }
 
-        // Notifications
-        if (SceneView.lastActiveSceneView != null)
+    private static void ClassifyAndSaveGeometryChild(Transform child, DungeonRoom hostRoom, RoomLayoutData rData, ref bool capturedWallColor)
+    {
+        if (child == null || rData == null)
         {
-            SceneView.lastActiveSceneView.ShowNotification(new GUIContent($"💾 Saved Map: '{targetLayoutAsset.layoutName}'"));
+            return;
         }
-        EditorApplication.Beep();
 
-        Debug.Log($"[MapBuilder] Saved map '{targetLayoutAsset.layoutName}' ({targetLayoutAsset.rooms.Count} rooms, {doors.Length} doors, {levers.Length} levers, {enemies.Length} monsters)!");
+        string cName = child.name;
+
+        if (cName.StartsWith("Socket_") || cName.StartsWith("BlastDoor") ||
+            cName.StartsWith("Lever") ||
+            cName.StartsWith("Enemy") || cName.StartsWith("PlayerSpawn") ||
+            cName.StartsWith("ItemSpawn_") ||
+            cName == "ExtractionPoint" ||
+            cName.StartsWith("CeilingLight") || cName.StartsWith("EmergencyBulkhead") ||
+            cName.StartsWith("WarningStrobe") || cName == "Housing" || cName == "Bulb" || cName == "LightSource")
+        {
+            return;
+        }
+
+        if (child.GetComponent<DungeonDoor>() != null || child.GetComponent<DungeonLever>() != null ||
+            child.GetComponent<EnemyHealth>() != null ||
+            child.GetComponent<WorldItemSpawner>() != null ||
+            child.GetComponentInParent<WorldItemSpawner>() != null ||
+            child.GetComponent<ExtractionPoint>() != null ||
+            child.GetComponentInParent<ExtractionPoint>() != null ||
+            child.GetComponent<FacilityLightFixture>() != null ||
+            child.GetComponentInParent<FacilityLightFixture>() != null)
+        {
+            return;
+        }
+
+        bool isChildOfHost = hostRoom != null && child.parent == hostRoom.transform;
+        Vector3 localPos = isChildOfHost
+            ? child.localPosition
+            : (hostRoom != null ? hostRoom.transform.InverseTransformPoint(child.position) : child.position);
+        Vector3 localEuler = isChildOfHost
+            ? child.localEulerAngles
+            : (hostRoom != null ? (Quaternion.Inverse(hostRoom.transform.rotation) * child.rotation).eulerAngles : child.eulerAngles);
+        Vector3 localScale = isChildOfHost ? child.localScale : ComputeRelativeScale(child, hostRoom);
+
+        Color fallbackCol = rData.wallColor;
+        Color col = ReadRendererColor(child, fallbackCol);
+
+        if (cName.StartsWith("Floor", System.StringComparison.OrdinalIgnoreCase))
+        {
+            rData.floorColor = ReadRendererColor(child, rData.floorColor);
+            rData.structuralSurfaces.Add(new PropPlacementData(cName, localPos, localEuler, localScale, rData.floorColor));
+            return;
+        }
+
+        if (cName.StartsWith("Ceiling", System.StringComparison.OrdinalIgnoreCase))
+        {
+            rData.ceilingColor = ReadRendererColor(child, rData.ceilingColor);
+            rData.structuralSurfaces.Add(new PropPlacementData(cName, localPos, localEuler, localScale, rData.ceilingColor));
+            return;
+        }
+
+        if (cName.StartsWith("Wall", System.StringComparison.OrdinalIgnoreCase))
+        {
+            if (!capturedWallColor)
+            {
+                rData.wallColor = col;
+                capturedWallColor = true;
+            }
+            rData.walls.Add(new PropPlacementData(cName, localPos, localEuler, localScale, col));
+            return;
+        }
+
+        rData.props.Add(new PropPlacementData(cName, localPos, localEuler, localScale, col));
+    }
+
+    private static Color ReadRendererColor(Transform tr, Color fallback)
+    {
+        Renderer rend = tr.GetComponent<Renderer>();
+        if (rend != null && rend.sharedMaterial != null)
+        {
+            return rend.sharedMaterial.color;
+        }
+        return fallback;
+    }
+
+    private static Vector3 ComputeRelativeScale(Transform child, DungeonRoom hostRoom)
+    {
+        if (hostRoom == null)
+        {
+            return child.localScale;
+        }
+
+        if (child.parent == hostRoom.transform)
+        {
+            return child.localScale;
+        }
+
+        Vector3 parentLossy = hostRoom.transform.lossyScale;
+        Vector3 childLossy = child.lossyScale;
+        return new Vector3(
+            Mathf.Abs(parentLossy.x) > 0.0001f ? childLossy.x / parentLossy.x : childLossy.x,
+            Mathf.Abs(parentLossy.y) > 0.0001f ? childLossy.y / parentLossy.y : childLossy.y,
+            Mathf.Abs(parentLossy.z) > 0.0001f ? childLossy.z / parentLossy.z : childLossy.z
+        );
+    }
+
+    private static void SyncDefaultLayoutCopies(DungeonLayoutData targetAsset)
+    {
+        string assetPath = AssetDatabase.GetAssetPath(targetAsset).Replace('\\', '/');
+        if (string.IsNullOrEmpty(assetPath) || targetAsset.name != "DefaultDungeonLayout")
+        {
+            return;
+        }
+
+        const string soPath = "Assets/_Project/ScriptableObjects/Dungeon/DefaultDungeonLayout.asset";
+        const string resPath = "Assets/_Project/Resources/Dungeon/DefaultDungeonLayout.asset";
+
+        if (assetPath != resPath && System.IO.File.Exists(assetPath))
+        {
+            System.IO.File.Copy(assetPath, resPath, true);
+            AssetDatabase.ImportAsset(resPath);
+        }
+        else if (assetPath != soPath && System.IO.File.Exists(assetPath))
+        {
+            System.IO.File.Copy(assetPath, soPath, true);
+            AssetDatabase.ImportAsset(soPath);
+        }
+    }
+
+    private static DungeonLayoutData ResolveOrCreateDefaultLayoutAsset()
+    {
+        string dir = "Assets/_Project/ScriptableObjects/Dungeon";
+        if (!AssetDatabase.IsValidFolder("Assets/_Project/ScriptableObjects"))
+        {
+            AssetDatabase.CreateFolder("Assets/_Project", "ScriptableObjects");
+        }
+        if (!AssetDatabase.IsValidFolder(dir))
+        {
+            AssetDatabase.CreateFolder("Assets/_Project/ScriptableObjects", "Dungeon");
+        }
+
+        string defaultPath = $"{dir}/DefaultDungeonLayout.asset";
+        DungeonLayoutData asset = AssetDatabase.LoadAssetAtPath<DungeonLayoutData>(defaultPath);
+        if (asset == null)
+        {
+            asset = AssetDatabase.LoadAssetAtPath<DungeonLayoutData>("Assets/_Project/Resources/Dungeon/DefaultDungeonLayout.asset");
+        }
+        if (asset == null)
+        {
+            asset = DungeonLayoutData.CreateDefaultFacilityLayoutAsset(defaultPath);
+        }
+        return asset;
     }
 
     private void LoadLayoutAssetIntoScene()
@@ -1880,27 +2549,9 @@ public class DungeonMapBuilderTool : EditorWindow
 
     private void EnsureLayoutAssetTarget()
     {
-        if (targetLayoutAsset != null)
-        {
-            return;
-        }
-
-        string dir = "Assets/_Project/ScriptableObjects/Dungeon";
-        if (!AssetDatabase.IsValidFolder("Assets/_Project/ScriptableObjects"))
-        {
-            AssetDatabase.CreateFolder("Assets/_Project", "ScriptableObjects");
-        }
-        if (!AssetDatabase.IsValidFolder(dir))
-        {
-            AssetDatabase.CreateFolder("Assets/_Project/ScriptableObjects", "Dungeon");
-        }
-
-        string defaultPath = $"{dir}/DefaultDungeonLayout.asset";
-        targetLayoutAsset = AssetDatabase.LoadAssetAtPath<DungeonLayoutData>(defaultPath);
-
         if (targetLayoutAsset == null)
         {
-            targetLayoutAsset = DungeonLayoutData.CreateDefaultFacilityLayoutAsset(defaultPath);
+            targetLayoutAsset = ResolveOrCreateDefaultLayoutAsset();
         }
     }
 
@@ -1970,6 +2621,22 @@ public class DungeonMapBuilderTool : EditorWindow
             return;
         }
 
+        // Ensure any existing ceilings in the scene are excluded from NavMesh baking
+        Transform[] children = root.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < children.Length; i++)
+        {
+            Transform t = children[i];
+            if (t != null && t.name.IndexOf("Ceiling", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                Unity.AI.Navigation.NavMeshModifier mod = t.GetComponent<Unity.AI.Navigation.NavMeshModifier>();
+                if (mod == null)
+                {
+                    mod = t.gameObject.AddComponent<Unity.AI.Navigation.NavMeshModifier>();
+                }
+                mod.ignoreFromBuild = true;
+            }
+        }
+
         Unity.AI.Navigation.NavMeshSurface surface = root.GetComponent<Unity.AI.Navigation.NavMeshSurface>();
         if (surface == null)
         {
@@ -1984,6 +2651,403 @@ public class DungeonMapBuilderTool : EditorWindow
             SceneView.lastActiveSceneView.ShowNotification(new GUIContent("🧭 NavMesh Baked Successfully!"));
         }
         Debug.Log("[MapBuilder] NavMesh baked successfully!");
+    }
+
+    [MenuItem("Tools/Dungeon Crawler/Auto-Wire Selected Co-op Room", false, 20)]
+    public static void AutoWireCoopRoomMenu()
+    {
+        DungeonMapBuilderTool existing = HasOpenInstances<DungeonMapBuilderTool>()
+            ? GetWindow<DungeonMapBuilderTool>("Scene Map Builder", false)
+            : null;
+        WireCoopPuzzleRoom(existing);
+    }
+
+    [MenuItem("Tools/Dungeon Crawler/Spawn RPG Rocket Pickup", false, 21)]
+    public static void SpawnRpgRocketMenu()
+    {
+        Vector3 targetPos = Vector3.zero;
+        if (Selection.activeTransform != null)
+        {
+            targetPos = Selection.activeTransform.position;
+        }
+        else if (SceneView.lastActiveSceneView != null)
+        {
+            targetPos = SceneView.lastActiveSceneView.pivot;
+        }
+
+        DungeonRoom[] rooms = FindObjectsByType<DungeonRoom>(FindObjectsInactive.Exclude);
+        DungeonRoom closest = null;
+        float bestDistSq = float.MaxValue;
+        for (int i = 0; i < rooms.Length; i++)
+        {
+            if (rooms[i] == null)
+            {
+                continue;
+            }
+            float dSq = (rooms[i].transform.position - targetPos).sqrMagnitude;
+            if (dSq < bestDistSq)
+            {
+                bestDistSq = dSq;
+                closest = rooms[i];
+            }
+        }
+
+        GameObject parent = closest != null ? closest.gameObject : GetOrCreateDungeonRoot();
+        if (Physics.Raycast(targetPos + Vector3.up * 2.0f, Vector3.down, out RaycastHit hit, 8f))
+        {
+            targetPos = hit.point;
+        }
+
+        GameObject marker = SpawnFoundItemMarkerInScene(parent, targetPos, Quaternion.identity, "rpg_rocket");
+        Undo.RegisterCreatedObjectUndo(marker, "Spawn RPG Rocket Pickup");
+        Selection.activeGameObject = marker;
+    }
+
+    private void AutoWireCoopRoomFromWindow()
+    {
+        WireCoopPuzzleRoom(this);
+    }
+
+    private static void WireCoopPuzzleRoom(DungeonMapBuilderTool toolWindow)
+    {
+        DungeonLever[] allLevers = FindObjectsByType<DungeonLever>(FindObjectsInactive.Exclude);
+        DungeonDoor[] allDoors = FindObjectsByType<DungeonDoor>(FindObjectsInactive.Exclude);
+
+        if (allLevers == null || allLevers.Length < 2 || allDoors == null || allDoors.Length < 3)
+        {
+            EditorUtility.DisplayDialog(
+                "Auto-Wire Co-op Room",
+                "Could not find at least 2 levers and 3 doors in the active scene.",
+                "OK"
+            );
+            return;
+        }
+
+        // Gather explicit multi-selection first if the user selected 2 levers and/or 3 doors
+        List<DungeonLever> selectedLevers = new List<DungeonLever>();
+        List<DungeonDoor> selectedDoors = new List<DungeonDoor>();
+        GameObject[] selObjs = Selection.gameObjects;
+        if (selObjs != null)
+        {
+            for (int i = 0; i < selObjs.Length; i++)
+            {
+                if (selObjs[i] == null)
+                {
+                    continue;
+                }
+
+                DungeonLever l = selObjs[i].GetComponentInParent<DungeonLever>();
+                if (l != null && !selectedLevers.Contains(l))
+                {
+                    selectedLevers.Add(l);
+                }
+
+                DungeonDoor d = selObjs[i].GetComponentInParent<DungeonDoor>();
+                if (d != null && !selectedDoors.Contains(d))
+                {
+                    selectedDoors.Add(d);
+                }
+            }
+        }
+
+        DungeonLever lever1 = null;
+        DungeonLever lever2 = null;
+
+        if (selectedLevers.Count == 2)
+        {
+            lever1 = selectedLevers[0];
+            lever2 = selectedLevers[1];
+        }
+        else
+        {
+            DungeonLever anchorLever = selectedLevers.Count > 0 ? selectedLevers[0] : null;
+            DungeonDoor anchorDoor = selectedDoors.Count > 0 ? selectedDoors[0] : null;
+
+            if (anchorLever != null)
+            {
+                lever1 = anchorLever;
+                lever2 = FindPartnerLever(lever1, allLevers, 26f);
+            }
+            else if (anchorDoor != null)
+            {
+                FindTwoClosestLevers(anchorDoor.transform.position, anchorDoor.MechanismChannel, allLevers, out lever1, out lever2);
+            }
+            else
+            {
+                // Fallback: find any pair of levers sharing a channel
+                for (int i = 0; i < allLevers.Length && lever1 == null; i++)
+                {
+                    DungeonLever candidate = allLevers[i];
+                    if (candidate == null || string.IsNullOrEmpty(candidate.MechanismChannel))
+                    {
+                        continue;
+                    }
+                    DungeonLever partner = FindPartnerLever(candidate, allLevers, 26f);
+                    if (partner != null && DungeonLever.ChannelsOverlap(candidate.MechanismChannel, partner.MechanismChannel))
+                    {
+                        lever1 = candidate;
+                        lever2 = partner;
+                    }
+                }
+            }
+        }
+
+        if (lever1 == null || lever2 == null)
+        {
+            EditorUtility.DisplayDialog(
+                "Auto-Wire Co-op Room",
+                "Select any lever or door inside your co-op puzzle room first so I know which 2 levers belong to the room.",
+                "OK"
+            );
+            return;
+        }
+
+        Vector3 midpoint = (lever1.transform.position + lever2.transform.position) * 0.5f;
+
+        // Pick Big Door from selectedDoors if 3 doors were selected, otherwise detect around midpoint
+        DungeonDoor[] poolDoors = selectedDoors.Count >= 3 ? selectedDoors.ToArray() : allDoors;
+        DungeonDoor bigDoor = FindBigDoor(lever1, lever2, midpoint, poolDoors);
+
+        if (bigDoor == null)
+        {
+            EditorUtility.DisplayDialog(
+                "Auto-Wire Co-op Room",
+                "Could not identify the shared Big Door near the two levers.",
+                "OK"
+            );
+            return;
+        }
+
+        // Find the 2 closest remaining doors for the two room entrances
+        List<DungeonDoor> candidateEntrances = new List<DungeonDoor>();
+        for (int i = 0; i < poolDoors.Length; i++)
+        {
+            DungeonDoor d = poolDoors[i];
+            if (d == null || d == bigDoor)
+            {
+                continue;
+            }
+            if (Vector3.Distance(d.transform.position, midpoint) <= 26f)
+            {
+                candidateEntrances.Add(d);
+            }
+        }
+
+        if (candidateEntrances.Count < 2)
+        {
+            EditorUtility.DisplayDialog(
+                "Auto-Wire Co-op Room",
+                "Could not find 2 entrance doors within 26m of the two levers.",
+                "OK"
+            );
+            return;
+        }
+
+        // Prioritize doors already flagged StartsOpen, then sort by closest distance to either lever
+        candidateEntrances.Sort((a, b) =>
+        {
+            int openCmp = b.StartsOpen.CompareTo(a.StartsOpen);
+            if (openCmp != 0)
+            {
+                return openCmp;
+            }
+            float distA = Mathf.Min(
+                Vector3.Distance(a.transform.position, lever1.transform.position),
+                Vector3.Distance(a.transform.position, lever2.transform.position)
+            );
+            float distB = Mathf.Min(
+                Vector3.Distance(b.transform.position, lever1.transform.position),
+                Vector3.Distance(b.transform.position, lever2.transform.position)
+            );
+            return distA.CompareTo(distB);
+        });
+
+        DungeonDoor doorA = candidateEntrances[0];
+        DungeonDoor doorB = candidateEntrances[1];
+
+        ApplyCoopRoomWiring(lever1, lever2, bigDoor, doorA, doorB, out string summary);
+
+        Debug.Log($"[MapBuilder] {summary}");
+
+        if (toolWindow != null)
+        {
+            if (EditorUtility.DisplayDialog("Co-op Room Wired!", summary + "\n\nSave scene changes to your active map asset now?", "Save Map Now", "Keep Unsaved"))
+            {
+                toolWindow.SaveSceneToLayoutAsset();
+            }
+        }
+        else
+        {
+            EditorUtility.DisplayDialog("Co-op Room Wired!", summary + "\n\nRemember to click SAVE MAP in Scene Map Builder (or Ctrl+S) before playing.", "OK");
+        }
+    }
+
+    private static void ApplyCoopRoomWiring(
+        DungeonLever lever1,
+        DungeonLever lever2,
+        DungeonDoor bigDoor,
+        DungeonDoor doorA,
+        DungeonDoor doorB,
+        out string summary)
+    {
+        // Pair each lever to its closer side entrance door
+        float directCost = Vector3.Distance(doorA.transform.position, lever1.transform.position)
+                         + Vector3.Distance(doorB.transform.position, lever2.transform.position);
+        float swappedCost = Vector3.Distance(doorB.transform.position, lever1.transform.position)
+                          + Vector3.Distance(doorA.transform.position, lever2.transform.position);
+
+        DungeonDoor entrance1 = directCost <= swappedCost ? doorA : doorB;
+        DungeonDoor entrance2 = directCost <= swappedCost ? doorB : doorA;
+
+        string[] tokens = DungeonLever.SplitChannels(bigDoor.MechanismChannel);
+        string baseChannel = tokens.Length > 0 ? tokens[0] : $"CoopVault_{Random.Range(10, 99)}";
+        string booth1Channel = $"{baseChannel}_Booth1";
+        string booth2Channel = $"{baseChannel}_Booth2";
+
+        Undo.RecordObject(entrance1, "Auto-Wire Co-op Entrance 1");
+        Undo.RecordObject(entrance2, "Auto-Wire Co-op Entrance 2");
+        Undo.RecordObject(lever1, "Auto-Wire Co-op Lever 1");
+        Undo.RecordObject(lever2, "Auto-Wire Co-op Lever 2");
+        Undo.RecordObject(bigDoor, "Auto-Wire Co-op Big Door");
+
+        entrance1.SetMechanismChannel(booth1Channel);
+        entrance1.SetLatchOnceTriggered(false);
+        entrance1.SetStartsOpen(true);
+
+        entrance2.SetMechanismChannel(booth2Channel);
+        entrance2.SetLatchOnceTriggered(false);
+        entrance2.SetStartsOpen(true);
+
+        lever1.SetMechanismChannel($"{booth1Channel}, {baseChannel}");
+        lever2.SetMechanismChannel($"{booth2Channel}, {baseChannel}");
+
+        bigDoor.SetMechanismChannel(baseChannel);
+        bigDoor.SetRequiredLevers(0);
+        bigDoor.SetLatchOnceTriggered(true);
+        bigDoor.SetStartsOpen(false);
+
+        EditorUtility.SetDirty(entrance1);
+        EditorUtility.SetDirty(entrance2);
+        EditorUtility.SetDirty(lever1);
+        EditorUtility.SetDirty(lever2);
+        EditorUtility.SetDirty(bigDoor);
+        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+        SceneView.RepaintAll();
+
+        summary =
+            $"Linked Co-op Room ({baseChannel}):\n" +
+            $"• {lever1.name} -> {entrance1.name} (Closes) + {bigDoor.name}\n" +
+            $"• {lever2.name} -> {entrance2.name} (Closes) + {bigDoor.name}\n" +
+            $"• {bigDoor.name}: Opens on 2/2 levers & stays open once unlocked.";
+    }
+
+    private static DungeonLever FindPartnerLever(DungeonLever anchor, DungeonLever[] allLevers, float maxRange)
+    {
+        DungeonLever sharedBest = null;
+        float sharedBestDist = float.MaxValue;
+        DungeonLever nearest = null;
+        float nearestDist = float.MaxValue;
+
+        for (int i = 0; i < allLevers.Length; i++)
+        {
+            DungeonLever other = allLevers[i];
+            if (other == null || other == anchor)
+            {
+                continue;
+            }
+
+            float dist = Vector3.Distance(anchor.transform.position, other.transform.position);
+            if (dist > maxRange)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(anchor.MechanismChannel) &&
+                DungeonLever.ChannelsOverlap(anchor.MechanismChannel, other.MechanismChannel))
+            {
+                if (dist < sharedBestDist)
+                {
+                    sharedBestDist = dist;
+                    sharedBest = other;
+                }
+            }
+
+            if (dist < nearestDist)
+            {
+                nearestDist = dist;
+                nearest = other;
+            }
+        }
+
+        return sharedBest != null ? sharedBest : nearest;
+    }
+
+    private static void FindTwoClosestLevers(Vector3 anchorPos, string channelHint, DungeonLever[] allLevers, out DungeonLever first, out DungeonLever second)
+    {
+        List<DungeonLever> candidates = new List<DungeonLever>();
+        for (int i = 0; i < allLevers.Length; i++)
+        {
+            if (allLevers[i] != null && Vector3.Distance(allLevers[i].transform.position, anchorPos) <= 26f)
+            {
+                candidates.Add(allLevers[i]);
+            }
+        }
+
+        candidates.Sort((a, b) =>
+        {
+            bool aMatch = !string.IsNullOrEmpty(channelHint) && DungeonLever.ChannelsOverlap(channelHint, a.MechanismChannel);
+            bool bMatch = !string.IsNullOrEmpty(channelHint) && DungeonLever.ChannelsOverlap(channelHint, b.MechanismChannel);
+            int matchCmp = bMatch.CompareTo(aMatch);
+            if (matchCmp != 0)
+            {
+                return matchCmp;
+            }
+            return Vector3.Distance(anchorPos, a.transform.position).CompareTo(Vector3.Distance(anchorPos, b.transform.position));
+        });
+
+        first = candidates.Count > 0 ? candidates[0] : null;
+        second = candidates.Count > 1 ? candidates[1] : null;
+    }
+
+    private static DungeonDoor FindBigDoor(DungeonLever lever1, DungeonLever lever2, Vector3 midpoint, DungeonDoor[] allDoors)
+    {
+        DungeonDoor bestLinkedClosed = null;
+        float bestLinkedDist = float.MaxValue;
+        DungeonDoor bestClosedFallback = null;
+        float bestClosedDist = float.MaxValue;
+
+        for (int i = 0; i < allDoors.Length; i++)
+        {
+            DungeonDoor door = allDoors[i];
+            if (door == null)
+            {
+                continue;
+            }
+
+            float dist = Vector3.Distance(door.transform.position, midpoint);
+            if (dist > 30f)
+            {
+                continue;
+            }
+
+            bool linkedToBoth =
+                DungeonLever.ChannelsOverlap(lever1.MechanismChannel, door.MechanismChannel) &&
+                DungeonLever.ChannelsOverlap(lever2.MechanismChannel, door.MechanismChannel);
+
+            if (linkedToBoth && !door.StartsOpen && dist < bestLinkedDist)
+            {
+                bestLinkedDist = dist;
+                bestLinkedClosed = door;
+            }
+
+            if (!door.StartsOpen && dist < bestClosedDist)
+            {
+                bestClosedDist = dist;
+                bestClosedFallback = door;
+            }
+        }
+
+        return bestLinkedClosed != null ? bestLinkedClosed : bestClosedFallback;
     }
 }
 #endif

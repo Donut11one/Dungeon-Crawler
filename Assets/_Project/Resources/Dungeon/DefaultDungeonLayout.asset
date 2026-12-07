@@ -21,10 +21,37 @@ MonoBehaviour:
     roomLabel: ConnectingCorridor_539
     position: {x: 10.18, y: -0.00000004639446, z: 11.93}
     rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
     dimensions: {x: 4, y: 4, z: 14}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallE
+      localPosition: {x: 2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW
+      localPosition: {x: -2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
     doorways:
     - side: 0
       width: 3.2
@@ -32,70 +59,746 @@ MonoBehaviour:
       hasDoor: 0
       doorChannel: 
       doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
     - side: 1
       width: 3.2
       offset: 0
       hasDoor: 0
       doorChannel: 
       doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
     levers: []
     doors: []
     props: []
     lights: []
     coinSpawns: []
     enemySpawns: []
+    itemSpawns: []
     playerSpawns: []
     hasExtractionPoint: 0
     extractionLocalPosition: {x: 0, y: 0, z: 0}
-  - roomId: CustomBlankRoom_818
-    roomLabel: CustomBlankRoom_818
-    position: {x: 0, y: -0.0000000805594, z: 58}
+  - roomId: CrossroadsJunction_104
+    roomLabel: CrossroadsJunction_104
+    position: {x: 10, y: 0.0000004559256, z: 25}
     rotation: {x: -0, y: 0, z: 0}
-    dimensions: {x: 30, y: 4, z: 30}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 12, y: 4, z: 12}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN_L
+      localPosition: {x: -3.8, y: 2, z: 6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallN_R
+      localPosition: {x: 3.8, y: 2, z: 6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_L
+      localPosition: {x: -3.905, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_R
+      localPosition: {x: 4.308, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE_L
+      localPosition: {x: 6, y: 2, z: -3.8}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 4.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE_R
+      localPosition: {x: 6, y: 2, z: 3.8}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 4.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW
+      localPosition: {x: -6, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 12}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
     doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
     - side: 1
       width: 3.2
       offset: 0
       hasDoor: 0
       doorChannel: 
       doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 2
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
     levers: []
     doors: []
     props: []
     lights:
-    - fixtureName: CeilingLight_Warm
-      localPosition: {x: 8, y: 3.88, z: 0}
+    - fixtureName: EmergencyBulkhead_Amber
+      localPosition: {x: 2, y: 3.4794452, z: 6}
+      localEulerAngles: {x: -0, y: 180, z: 0}
+      lightType: 1
+      flickerMode: 1
+    coinSpawns: []
+    enemySpawns:
+    - localPosition: {x: -1, y: 0.28, z: 1}
+      enemyId: flesh_brute
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: ConnectingCorridor_599
+    roomLabel: ConnectingCorridor_599
+    position: {x: 0, y: 0.000000072291016, z: -12}
+    rotation: {x: 0, y: 180, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 4, y: 4, z: 14}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallEast
+      localPosition: {x: 2, y: 2, z: 0}
       localEulerAngles: {x: -0, y: 0, z: 0}
-      lightType: 3
-      flickerMode: 2
-    - fixtureName: CeilingLight_Warm
-      localPosition: {x: -5, y: 3.88, z: -1}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallWest
+      localPosition: {x: -2, y: 2, z: 0}
       localEulerAngles: {x: -0, y: 0, z: 0}
-      lightType: 3
-      flickerMode: 2
-    - fixtureName: CeilingLight_Fluorescent
-      localPosition: {x: -5, y: 3.88, z: -10}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
       localEulerAngles: {x: -0, y: 0, z: 0}
-      lightType: 0
-      flickerMode: 0
-    - fixtureName: CeilingLight_Fluorescent
-      localPosition: {x: 6, y: 3.88, z: -12}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
       localEulerAngles: {x: -0, y: 0, z: 0}
       lightType: 0
       flickerMode: 0
     coinSpawns: []
-    enemySpawns:
-    - localPosition: {x: 1, y: 0.1, z: -3}
-      enemyId: scrap_scavenger
-    - localPosition: {x: -7, y: 0.1, z: 1}
-      enemyId: scrap_scavenger
-    - localPosition: {x: -4.73305, y: 0.1, z: -5.4384727}
-      enemyId: swarm_crawler
-    - localPosition: {x: 0, y: 0.1, z: 3}
-      enemyId: scrap_scavenger
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: ConnectingCorridor_921
+    roomLabel: ConnectingCorridor_921
+    position: {x: 0, y: -0.00000018937192, z: 36}
+    rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 4, y: 4, z: 14}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN_L
+      localPosition: {x: -1.8, y: 2, z: 7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallN_R
+      localPosition: {x: 1.8, y: 2, z: 7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_L
+      localPosition: {x: -1.8, y: 2, z: -7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_R
+      localPosition: {x: 1.8, y: 2, z: -7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE
+      localPosition: {x: 2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW
+      localPosition: {x: -2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights: []
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: ConnectingCorridor_443
+    roomLabel: ConnectingCorridor_443
+    position: {x: 0, y: 0.00000005401813, z: 22}
+    rotation: {x: 0, y: 180, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 4, y: 4, z: 14}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN_L
+      localPosition: {x: -1.8, y: 2, z: 7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallN_R
+      localPosition: {x: 1.8, y: 2, z: 7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_L
+      localPosition: {x: -1.8, y: 2, z: -7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_R
+      localPosition: {x: 1.8, y: 2, z: -7}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.39999998, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE
+      localPosition: {x: 2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW
+      localPosition: {x: -2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights: []
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: ConnectingCorridor_127
+    roomLabel: ConnectingCorridor_127
+    position: {x: 0, y: -0.000000386171, z: -26}
+    rotation: {x: 0, y: 180, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 4, y: 4, z: 14}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallEast
+      localPosition: {x: 2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallWest
+      localPosition: {x: -2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: ConnectingCorridor_533
+    roomLabel: ConnectingCorridor_533
+    position: {x: -26, y: -0.0000005369393, z: 0}
+    rotation: {x: 0, y: 270, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 4, y: 4, z: 14}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallEast
+      localPosition: {x: 2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallWest
+      localPosition: {x: -2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: CoopPuzzleVault_893
+    roomLabel: CoopPuzzleVault_893
+    position: {x: 0, y: -0.00000014932746, z: 10}
+    rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 12, y: 4, z: 10}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN_L
+      localPosition: {x: -3.8, y: 2, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallN_R
+      localPosition: {x: 3.8, y: 2, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_L
+      localPosition: {x: -4.585, y: 2, z: -5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: -2.6683037, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_R
+      localPosition: {x: 4.239, y: 2, z: -5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 1.6276399, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE
+      localPosition: {x: 6, y: 2, z: 0}
+      localEulerAngles: {x: 359.43018, y: -0.0039999364, z: 0.6588127}
+      localScale: {x: 0.3, y: 4, z: 10}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW
+      localPosition: {x: -6, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 10}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW (1)
+      localPosition: {x: 0.12, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 10}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 10}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 10}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 1
+      doorChannel: Vault_63
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers:
+    - leverName: Security Lever
+      localPosition: {x: -5.85, y: 1.4000001, z: 0}
+      localEulerAngles: {x: -0, y: 90, z: 0}
+      localScale: {x: 1.0000002, y: 1, z: 1.0000002}
+      mechanismChannel: Vault_63_Booth2, Vault_63
+      resetDelay: 0
+      toggleable: 1
+    - leverName: Security Lever
+      localPosition: {x: 5.85, y: 1.4000001, z: 0}
+      localEulerAngles: {x: -0, y: 270, z: -0}
+      localScale: {x: 1.0000002, y: 1, z: 1.0000002}
+      mechanismChannel: Vault_63_Booth1, Vault_63
+      resetDelay: 0
+      toggleable: 1
+    doors:
+    - doorName: Security Blast Door
+      localPosition: {x: 0, y: 0.00000014932746, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 1, y: 1, z: 1}
+      mechanismChannel: Vault_63
+      startsOpen: 0
+      latchOnceTriggered: 1
+      requiredLevers: 0
+    props: []
+    lights:
+    - fixtureName: EmergencyBulkhead_Amber
+      localPosition: {x: 0, y: 3.6000001, z: 5}
+      localEulerAngles: {x: -0, y: 180, z: 0}
+      lightType: 1
+      flickerMode: 1
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: ConnectingCorridor_677
+    roomLabel: ConnectingCorridor_677
+    position: {x: -12, y: 0.00000018646318, z: 0}
+    rotation: {x: -0, y: 90, z: -0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 4, y: 4, z: 14}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallEast
+      localPosition: {x: 2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallWest
+      localPosition: {x: -2, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 14}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4, y: 0.2, z: 14}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: CrossroadsJunction_829
+    roomLabel: CrossroadsJunction_829
+    position: {x: 0, y: -0.00000064273536, z: -39}
+    rotation: {x: 0, y: 270, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 12, y: 4, z: 12}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallNorth_R
+      localPosition: {x: 3.8, y: 2, z: 6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth_L
+      localPosition: {x: -3.8, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth_R
+      localPosition: {x: 3.8, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallEast_L
+      localPosition: {x: 6, y: 2, z: -3.8}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 4.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallEast_R
+      localPosition: {x: 6, y: 2, z: 3.8}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 4.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 2
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 3
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
     playerSpawns: []
     hasExtractionPoint: 0
     extractionLocalPosition: {x: 0, y: 0, z: 0}
@@ -103,10 +806,57 @@ MonoBehaviour:
     roomLabel: Room_1
     position: {x: 9.918, y: 0, z: 0}
     rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
     dimensions: {x: 10, y: 4, z: 10}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN_L
+      localPosition: {x: -3.23, y: 2, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 3.1960332, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallN_R
+      localPosition: {x: 3.81, y: 2, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 3.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS
+      localPosition: {x: 0, y: 2, z: -5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE
+      localPosition: {x: 5, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 10}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW_L
+      localPosition: {x: -5, y: 2, z: -3.3}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 3.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW_R
+      localPosition: {x: -5, y: 2, z: 3.3}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 3.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 10}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 10}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
     doorways:
     - side: 3
       width: 3.2
@@ -114,12 +864,14 @@ MonoBehaviour:
       hasDoor: 0
       doorChannel: 
       doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
     - side: 0
       width: 3.2
       offset: 0
       hasDoor: 0
       doorChannel: 
       doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
     levers: []
     doors: []
     props: []
@@ -130,18 +882,67 @@ MonoBehaviour:
       lightType: 0
       flickerMode: 0
     coinSpawns: []
-    enemySpawns: []
+    enemySpawns:
+    - localPosition: {x: 0.08199978, y: 0.1, z: 5}
+      enemyId: flesh_brute
+    itemSpawns:
+    - itemId: rpg_rocket
+      localPosition: {x: 4.082, y: 0.32, z: 4}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      count: 1
     playerSpawns: []
     hasExtractionPoint: 0
     extractionLocalPosition: {x: 0, y: 0, z: 0}
-  - roomId: StorageDepot_755
-    roomLabel: StorageDepot_755
-    position: {x: 22, y: -6.880896e-10, z: 25}
-    rotation: {x: -0, y: 90, z: -0}
-    dimensions: {x: 12, y: 4, z: 12}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
+  - roomId: CustomBlankRoom_818
+    roomLabel: CustomBlankRoom_818
+    position: {x: 0, y: -0.0000000805594, z: 58}
+    rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 30, y: 4, z: 30}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN
+      localPosition: {x: 0, y: 2, z: 15}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 30, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_L
+      localPosition: {x: -8.3, y: 2, z: -15}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 13.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_R
+      localPosition: {x: 8.3, y: 2, z: -15}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 13.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE
+      localPosition: {x: 15, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 30}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW
+      localPosition: {x: -15, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 30}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 30, y: 0.2, z: 30}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 30, y: 0.2, z: 30}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
     doorways:
     - side: 1
       width: 3.2
@@ -149,6 +950,571 @@ MonoBehaviour:
       hasDoor: 0
       doorChannel: 
       doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight_Fluorescent
+      localPosition: {x: 6, y: 3.88, z: -12}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    - fixtureName: CeilingLight_Warm
+      localPosition: {x: -5, y: 3.88, z: -1}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 3
+      flickerMode: 2
+    - fixtureName: CeilingLight_Fluorescent
+      localPosition: {x: -5, y: 3.88, z: -10}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    - fixtureName: CeilingLight_Warm
+      localPosition: {x: 8, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 3
+      flickerMode: 2
+    coinSpawns: []
+    enemySpawns:
+    - localPosition: {x: 0, y: 0.1, z: 3}
+      enemyId: scrap_scavenger
+    - localPosition: {x: 1, y: 0.1, z: -3}
+      enemyId: scrap_scavenger
+    - localPosition: {x: -4.73305, y: 1.39, z: -5.4384727}
+      enemyId: swarm_crawler
+    - localPosition: {x: -7, y: 0.1, z: 1}
+      enemyId: scrap_scavenger
+    itemSpawns:
+    - itemId: rpg_rocket
+      localPosition: {x: -14, y: 0.32000002, z: 14}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      count: 1
+    - itemId: rpg_rocket
+      localPosition: {x: 14, y: 0.32000002, z: 14}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      count: 1
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: ExtractionChamber_928
+    roomLabel: ExtractionChamber_928
+    position: {x: 10, y: -0.0000007575168, z: 36}
+    rotation: {x: 0, y: 270, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 10, y: 4, z: 12}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN
+      localPosition: {x: 0, y: 2, z: 6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS
+      localPosition: {x: 0, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE
+      localPosition: {x: 5, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 12}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW_L
+      localPosition: {x: -5, y: 2, z: -3.8}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 4.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW_R
+      localPosition: {x: -5, y: 2, z: 3.8}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 4.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 12}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 12}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 3
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight_Fluorescent
+      localPosition: {x: 0.00000023841858, y: 3.8800008, z: 2.0000007}
+      localEulerAngles: {x: -0, y: 90, z: -0}
+      lightType: 0
+      flickerMode: 3
+    - fixtureName: CeilingLight_Fluorescent
+      localPosition: {x: 0.99999964, y: 3.8800008, z: -4.0000014}
+      localEulerAngles: {x: -0, y: 90, z: -0}
+      lightType: 0
+      flickerMode: 3
+    - fixtureName: EmergencyBulkhead_Amber
+      localPosition: {x: -5, y: 3.449, z: 2.0000012}
+      localEulerAngles: {x: 0, y: 270, z: 0}
+      lightType: 1
+      flickerMode: 1
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 1
+    extractionLocalPosition: {x: 0, y: 0.05, z: 0}
+  - roomId: ContainmentCell_518
+    roomLabel: ContainmentCell_518
+    position: {x: 11, y: -0.00000015641626, z: -39}
+    rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 10, y: 4, z: 10}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallNorth
+      localPosition: {x: 0, y: 2, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth
+      localPosition: {x: 0, y: 2, z: -5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallEast
+      localPosition: {x: 5, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 10}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 10}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 10}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 3
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns:
+    - localPosition: {x: 0, y: 0.5, z: 0}
+      enemyId: flesh_brute
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: CustomBlankRoom_889
+    roomLabel: CustomBlankRoom_889
+    position: {x: 0, y: -0.00000007394726, z: -70}
+    rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 50, y: 4, z: 50}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallNorth_L
+      localPosition: {x: -13.3, y: 2, z: 25}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 23.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallNorth_R
+      localPosition: {x: 13.3, y: 2, z: 25}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 23.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth
+      localPosition: {x: 0, y: 2, z: -25}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 50, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallEast
+      localPosition: {x: 25, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 50}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallWest
+      localPosition: {x: -25, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 50}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 50, y: 0.2, z: 50}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 50, y: 0.2, z: 50}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props: []
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns:
+    - localPosition: {x: 2.56, y: 0.1, z: 6.5}
+      enemyId: swarm_crawler
+    - localPosition: {x: 4.16, y: 0.1, z: 1.050003}
+      enemyId: swarm_crawler
+    - localPosition: {x: 1.1223111, y: 0.1, z: 8.350006}
+      enemyId: swarm_crawler
+    - localPosition: {x: 6.4543505, y: 0.1, z: 6.547035}
+      enemyId: swarm_crawler
+    - localPosition: {x: 7.43, y: 0.1, z: 8.330002}
+      enemyId: swarm_crawler
+    - localPosition: {x: 2.1814194, y: 0.1, z: 7.6310425}
+      enemyId: swarm_crawler
+    - localPosition: {x: 10.83, y: 0.1, z: 8.369999}
+      enemyId: swarm_crawler
+    - localPosition: {x: 8.61, y: 0.1, z: 2.8600006}
+      enemyId: swarm_crawler
+    - localPosition: {x: -7.4199996, y: 0.1, z: -0.41000366}
+      enemyId: swarm_crawler
+    - localPosition: {x: 9.639999, y: 0.1, z: 6.4300003}
+      enemyId: swarm_crawler
+    - localPosition: {x: -10.290001, y: 0.1, z: 5.5}
+      enemyId: swarm_crawler
+    - localPosition: {x: 4.7885666, y: 0.1, z: 5.7740555}
+      enemyId: swarm_crawler
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: StorageDepot_240
+    roomLabel: StorageDepot_240
+    position: {x: -12, y: 0.0000004176942, z: -39}
+    rotation: {x: 0, y: 270, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 12, y: 4, z: 12}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallNorth
+      localPosition: {x: 0, y: 2, z: 6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth_L
+      localPosition: {x: -3.8, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth_R
+      localPosition: {x: 3.8, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallEast
+      localPosition: {x: 6, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 12}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors: []
+    props:
+    - propName: Pillar_1
+      localPosition: {x: -3.5, y: 2, z: 3.5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.8, y: 4, z: 0.8}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: Pillar_2
+      localPosition: {x: 3.5, y: 2, z: 3.5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.8, y: 4, z: 0.8}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: Pillar_3
+      localPosition: {x: -3.5, y: 2, z: -3.5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.8, y: 4, z: 0.8}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: Pillar_4
+      localPosition: {x: 3.5, y: 2, z: -3.5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.8, y: 4, z: 0.8}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    lights:
+    - fixtureName: CeilingLight
+      localPosition: {x: 0, y: 3.88, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns:
+    - localPosition: {x: 0.00000023841858, y: 0.5, z: 2.0000002}
+      enemyId: flesh_brute
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: Room_10x10_704
+    roomLabel: Room_10x10_704
+    position: {x: -0.07399998, y: 0.00000023841858, z: 0}
+    rotation: {x: -0, y: 0, z: 0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 10, y: 4, z: 10}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallNorth_L
+      localPosition: {x: -3.3, y: 2, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 3.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallNorth_R
+      localPosition: {x: 3.3, y: 2, z: 5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 3.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth_L
+      localPosition: {x: -3.3, y: 2, z: -5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 3.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallSouth_R
+      localPosition: {x: 3.3, y: 2, z: -5}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 3.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallEast_L
+      localPosition: {x: 5, y: 2, z: -3.3}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 3.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallEast_R
+      localPosition: {x: 5, y: 2, z: 3.3}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 3.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallWest_L
+      localPosition: {x: -5, y: 2, z: -3.3}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 3.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallWest_R
+      localPosition: {x: -5, y: 2, z: 3.3}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 3.4}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 10}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 10, y: 0.2, z: 10}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 0
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 2
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    - side: 3
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
+    levers: []
+    doors:
+    - doorName: 'Blast Door [MainHall_NorthGate]'
+      localPosition: {x: -1.4, y: 0.1, z: 5.01}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.7678, y: 1, z: 1}
+      mechanismChannel: Vault_63_Booth2
+      startsOpen: 1
+      latchOnceTriggered: 0
+      requiredLevers: 0
+    - doorName: 'Blast Door [MainHall_NorthGate]'
+      localPosition: {x: 1.8, y: 0.1, z: 5.01}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.9554503, y: 1, z: 1}
+      mechanismChannel: Vault_63_Booth1
+      startsOpen: 1
+      latchOnceTriggered: 0
+      requiredLevers: 0
+    props: []
+    lights:
+    - fixtureName: CeilingLight_Fluorescent
+      localPosition: {x: 1.074, y: 3.8799999, z: 1}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      lightType: 0
+      flickerMode: 0
+    coinSpawns: []
+    enemySpawns: []
+    itemSpawns: []
+    playerSpawns: []
+    hasExtractionPoint: 0
+    extractionLocalPosition: {x: 0, y: 0, z: 0}
+  - roomId: StorageDepot_755
+    roomLabel: StorageDepot_755
+    position: {x: 22, y: -6.880896e-10, z: 25}
+    rotation: {x: -0, y: 90, z: -0}
+    localScale: {x: 1, y: 1, z: 1}
+    dimensions: {x: 12, y: 4, z: 12}
+    floorColor: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    wallColor: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    ceilingColor: {r: 1, g: 1, b: 1, a: 1}
+    roomWallMaterial: {fileID: 0}
+    useCustomWalls: 1
+    walls:
+    - propName: WallN
+      localPosition: {x: 0, y: 2, z: 6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_L
+      localPosition: {x: -3.8, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallS_R
+      localPosition: {x: 3.8, y: 2, z: -6}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 4.4, y: 4, z: 0.3}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallE
+      localPosition: {x: 6, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 12}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    - propName: WallW
+      localPosition: {x: -6, y: 2, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 0.3, y: 4, z: 12}
+      color: {r: 0.8018868, g: 0.76784444, b: 0.76784444, a: 1}
+    useCustomFloorCeiling: 1
+    structuralSurfaces:
+    - propName: Floor
+      localPosition: {x: 0, y: 0, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 0.95751673, g: 0.7216981, b: 1, a: 1}
+    - propName: Ceiling
+      localPosition: {x: 0, y: 4, z: 0}
+      localEulerAngles: {x: -0, y: 0, z: 0}
+      localScale: {x: 12, y: 0.2, z: 12}
+      color: {r: 1, g: 1, b: 1, a: 1}
+    hasCustomLights: 1
+    doorways:
+    - side: 1
+      width: 3.2
+      offset: 0
+      hasDoor: 0
+      doorChannel: 
+      doorStartsOpen: 0
+      doorLatchOnceTriggered: 0
     levers: []
     doors: []
     props:
@@ -175,223 +1541,7 @@ MonoBehaviour:
     lights: []
     coinSpawns: []
     enemySpawns: []
-    playerSpawns: []
-    hasExtractionPoint: 0
-    extractionLocalPosition: {x: 0, y: 0, z: 0}
-  - roomId: CrossroadsJunction_104
-    roomLabel: CrossroadsJunction_104
-    position: {x: 10, y: 0.0000004559256, z: 25}
-    rotation: {x: -0, y: 0, z: 0}
-    dimensions: {x: 12, y: 4, z: 12}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
-    doorways:
-    - side: 0
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    - side: 1
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    - side: 2
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    levers: []
-    doors: []
-    props: []
-    lights:
-    - fixtureName: EmergencyBulkhead_Amber
-      localPosition: {x: 2, y: 3.4794452, z: 6}
-      localEulerAngles: {x: -0, y: 180, z: 0}
-      lightType: 1
-      flickerMode: 1
-    coinSpawns: []
-    enemySpawns:
-    - localPosition: {x: -1, y: 0.1, z: 1}
-      enemyId: flesh_brute
-    playerSpawns: []
-    hasExtractionPoint: 0
-    extractionLocalPosition: {x: 0, y: 0, z: 0}
-  - roomId: ConnectingCorridor_921
-    roomLabel: ConnectingCorridor_921
-    position: {x: 0, y: -0.00000018937192, z: 36}
-    rotation: {x: -0, y: 0, z: 0}
-    dimensions: {x: 4, y: 4, z: 14}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
-    doorways:
-    - side: 0
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    - side: 1
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    levers: []
-    doors: []
-    props: []
-    lights: []
-    coinSpawns: []
-    enemySpawns: []
-    playerSpawns: []
-    hasExtractionPoint: 0
-    extractionLocalPosition: {x: 0, y: 0, z: 0}
-  - roomId: ConnectingCorridor_443
-    roomLabel: ConnectingCorridor_443
-    position: {x: 0, y: 0.00000005401813, z: 22}
-    rotation: {x: 0, y: 180, z: 0}
-    dimensions: {x: 4, y: 4, z: 14}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
-    doorways:
-    - side: 0
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    - side: 1
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    levers: []
-    doors: []
-    props: []
-    lights: []
-    coinSpawns: []
-    enemySpawns: []
-    playerSpawns: []
-    hasExtractionPoint: 0
-    extractionLocalPosition: {x: 0, y: 0, z: 0}
-  - roomId: CoopPuzzleVault_893
-    roomLabel: CoopPuzzleVault_893
-    position: {x: 0, y: -0.00000014932746, z: 10}
-    rotation: {x: -0, y: 0, z: 0}
-    dimensions: {x: 12, y: 4, z: 10}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
-    doorways:
-    - side: 0
-      width: 3.2
-      offset: 0
-      hasDoor: 1
-      doorChannel: Vault_63
-      doorStartsOpen: 0
-    - side: 1
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    levers:
-    - leverName: LeverPrefab_CoopPuzzleVault_893_Lever_1
-      localPosition: {x: 5.85, y: 1.4000001, z: 0}
-      localEulerAngles: {x: -0, y: 270, z: -0}
-      mechanismChannel: Vault_63
-      resetDelay: 0
-    - leverName: LeverPrefab_CoopPuzzleVault_893_Lever_0
-      localPosition: {x: -5.85, y: 1.4000001, z: 0}
-      localEulerAngles: {x: -0, y: 90, z: 0}
-      mechanismChannel: Vault_63
-      resetDelay: 0
-    doors:
-    - doorName: Security Blast Door
-      localPosition: {x: 0, y: 0.00000014932746, z: 5}
-      localEulerAngles: {x: -0, y: 0, z: 0}
-      mechanismChannel: Vault_63
-      startsOpen: 0
-    props: []
-    lights:
-    - fixtureName: EmergencyBulkhead_Amber
-      localPosition: {x: 0, y: 3.6000001, z: 5}
-      localEulerAngles: {x: -0, y: 180, z: 0}
-      lightType: 1
-      flickerMode: 1
-    coinSpawns: []
-    enemySpawns: []
-    playerSpawns: []
-    hasExtractionPoint: 0
-    extractionLocalPosition: {x: 0, y: 0, z: 0}
-  - roomId: ExtractionChamber_928
-    roomLabel: ExtractionChamber_928
-    position: {x: 10, y: -0.0000007575168, z: 36}
-    rotation: {x: 0, y: 270, z: 0}
-    dimensions: {x: 10, y: 4, z: 12}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
-    doorways:
-    - side: 3
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    levers: []
-    doors: []
-    props: []
-    lights:
-    - fixtureName: EmergencyBulkhead_Amber
-      localPosition: {x: -5, y: 3.449, z: 2.0000012}
-      localEulerAngles: {x: 0, y: 270, z: 0}
-      lightType: 1
-      flickerMode: 1
-    coinSpawns: []
-    enemySpawns: []
-    playerSpawns: []
-    hasExtractionPoint: 1
-    extractionLocalPosition: {x: 0, y: 0.05, z: 0}
-  - roomId: Room_10x10_704
-    roomLabel: Room_10x10_704
-    position: {x: -0.07399998, y: 0.00000023841858, z: 0}
-    rotation: {x: -0, y: 0, z: 0}
-    dimensions: {x: 10, y: 4, z: 10}
-    floorColor: {r: 0.25, g: 0.25, b: 0.28, a: 1}
-    wallColor: {r: 0.35, g: 0.32, b: 0.3, a: 1}
-    ceilingColor: {r: 0.2, g: 0.2, b: 0.22, a: 1}
-    doorways:
-    - side: 0
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    - side: 2
-      width: 3.2
-      offset: 0
-      hasDoor: 0
-      doorChannel: 
-      doorStartsOpen: 0
-    levers: []
-    doors: []
-    props: []
-    lights:
-    - fixtureName: CeilingLight_Fluorescent
-      localPosition: {x: 1.074, y: 3.8799999, z: 1}
-      localEulerAngles: {x: -0, y: 0, z: 0}
-      lightType: 0
-      flickerMode: 0
-    coinSpawns: []
-    enemySpawns: []
+    itemSpawns: []
     playerSpawns: []
     hasExtractionPoint: 0
     extractionLocalPosition: {x: 0, y: 0, z: 0}

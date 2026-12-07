@@ -83,11 +83,8 @@ public class PlayerInventory : NetworkBehaviour
                 }
             }
 
-            // Contractor starter gear: Tactical Flashlight equipped in usable Right Hand
-            if (IsEmpty())
-            {
-                AddItem("flashlight", 1);
-            }
+            // Contractor starter gear: single-shot RPG Launcher in Right Hand and Tactical Flashlight in Left Hand
+            EnsureStarterGear();
         }
 
         if (IsOwner)
@@ -120,6 +117,15 @@ public class PlayerInventory : NetworkBehaviour
 
         if (IsOwner)
         {
+            if (playerRangedCombat == null)
+            {
+                playerRangedCombat = GetComponent<PlayerRangedCombat>();
+            }
+            if (playerRangedCombat != null)
+            {
+                playerRangedCombat.OnRightHandSlotSynced();
+            }
+
             ItemData currentRight = GetRightHandItem();
             string currentRightId = currentRight != null ? currentRight.ItemId : string.Empty;
             if (currentRightId != lastObservedRightHandItemId)
@@ -135,10 +141,6 @@ public class PlayerInventory : NetworkBehaviour
                     playerAttack.OnItemSwapped();
                 }
 
-                if (playerRangedCombat == null)
-                {
-                    playerRangedCombat = GetComponent<PlayerRangedCombat>();
-                }
                 if (playerRangedCombat != null)
                 {
                     playerRangedCombat.OnRightHandItemChanged();
@@ -165,8 +167,8 @@ public class PlayerInventory : NetworkBehaviour
             return;
         }
 
-        UpdateSingleThirdPersonHand(true, GetRightHandItem(), ref thirdPersonRightHolder, ref currentThirdPersonRightVisual);
-        UpdateSingleThirdPersonHand(false, GetLeftHandItem(), ref thirdPersonLeftHolder, ref currentThirdPersonLeftVisual);
+        UpdateSingleThirdPersonHand(true, GetRightHandItem(), GetRightHandSlot().ammo, ref thirdPersonRightHolder, ref currentThirdPersonRightVisual);
+        UpdateSingleThirdPersonHand(false, GetLeftHandItem(), GetLeftHandSlot().ammo, ref thirdPersonLeftHolder, ref currentThirdPersonLeftVisual);
     }
 
     private void DestroyVisual(ref GameObject visual)
@@ -178,7 +180,7 @@ public class PlayerInventory : NetworkBehaviour
         }
     }
 
-    private void UpdateSingleThirdPersonHand(bool isRightHand, ItemData item, ref Transform holderRef, ref GameObject visualRef)
+    private void UpdateSingleThirdPersonHand(bool isRightHand, ItemData item, int slotAmmo, ref Transform holderRef, ref GameObject visualRef)
     {
         if (holderRef == null)
         {
@@ -210,6 +212,24 @@ public class PlayerInventory : NetworkBehaviour
         if (item.ItemId == "flashlight")
         {
             BuildThirdPersonFlashlightVisual(visualRef.transform, isRightHand);
+            return;
+        }
+
+        if (item.ItemId == "rpg")
+        {
+            BuildThirdPersonRpgVisual(visualRef.transform, item, slotAmmo);
+            return;
+        }
+
+        if (item.ItemId == "rpg_rocket")
+        {
+            BuildThirdPersonRpgRocketVisual(visualRef.transform, item);
+            return;
+        }
+
+        if (item.ItemId == PlacedLandmine.LandmineItemId)
+        {
+            BuildThirdPersonLandmineVisual(visualRef.transform);
             return;
         }
 
@@ -246,6 +266,150 @@ public class PlayerInventory : NetworkBehaviour
         {
             rend.material = MaterialHelper.CreateLitMaterial(rend, item.SlotColor);
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+    }
+
+    private void BuildThirdPersonRpgVisual(Transform parent, ItemData item, int slotAmmo)
+    {
+        GameObject visualPrefab = item != null && item.EquippedPrefab != null
+            ? item.EquippedPrefab
+            : Resources.Load<GameObject>("Items/RPGVisual");
+
+        GameObject visual = null;
+        if (visualPrefab != null)
+        {
+            visual = Instantiate(visualPrefab, parent);
+            visual.transform.localScale = Vector3.one * 0.82f;
+        }
+#if UNITY_EDITOR
+        else
+        {
+            GameObject fbx = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Art/Models/Items/RPG.fbx");
+            if (fbx != null)
+            {
+                visual = Instantiate(fbx, parent);
+                visual.transform.localScale = Vector3.one * 0.38f;
+                Material mat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/RPGLauncherMaterial.mat");
+                if (mat != null)
+                {
+                    Renderer[] rends = visual.GetComponentsInChildren<Renderer>(true);
+                    for (int i = 0; i < rends.Length; i++)
+                    {
+                        rends[i].sharedMaterial = mat;
+                    }
+                }
+            }
+        }
+#endif
+
+        if (visual != null)
+        {
+            visual.name = "ThirdPersonRPG";
+            visual.transform.localPosition = new Vector3(0f, 0.03f, 0.16f);
+            visual.transform.localRotation = Quaternion.identity;
+
+            Collider[] cols = visual.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                Destroy(cols[i]);
+            }
+
+            bool inLobby = GameManager.Instance == null || GameManager.Instance.CurrentState.Value == GameManager.GameState.Lobby;
+            bool showWarhead = inLobby || slotAmmo > 0;
+
+            Transform[] children = visual.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < children.Length; i++)
+            {
+                if (children[i].name.IndexOf("empty", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    Destroy(children[i].gameObject);
+                    continue;
+                }
+
+                if (children[i].name.IndexOf("rocket", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    children[i].gameObject.SetActive(showWarhead);
+                }
+            }
+
+            Renderer[] renderers = visual.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return;
+        }
+
+        GameObject tube = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        tube.transform.SetParent(parent, false);
+        tube.transform.localPosition = new Vector3(0f, 0.02f, 0.16f);
+        tube.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        tube.transform.localScale = new Vector3(0.08f, 0.34f, 0.08f);
+        Destroy(tube.GetComponent<Collider>());
+
+        Renderer fallbackRend = tube.GetComponent<Renderer>();
+        if (fallbackRend != null)
+        {
+            fallbackRend.material = MaterialHelper.CreateLitMaterial(fallbackRend, item != null ? item.SlotColor : new Color(0.32f, 0.36f, 0.24f));
+            fallbackRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+    }
+
+    private void BuildThirdPersonRpgRocketVisual(Transform parent, ItemData item)
+    {
+        GameObject visualPrefab = item != null && item.EquippedPrefab != null
+            ? item.EquippedPrefab
+            : Resources.Load<GameObject>("Items/RpgRocketVisual");
+
+        GameObject visual = null;
+        if (visualPrefab != null)
+        {
+            visual = Instantiate(visualPrefab, parent);
+        }
+#if UNITY_EDITOR
+        else
+        {
+            GameObject rocketPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Resources/Items/RpgRocketVisual.prefab");
+            if (rocketPrefab != null)
+            {
+                visual = Instantiate(rocketPrefab, parent);
+            }
+        }
+#endif
+
+        if (visual != null)
+        {
+            visual.name = "ThirdPersonRPGRocket";
+            visual.transform.localPosition = new Vector3(0f, 0.02f, 0.14f);
+            visual.transform.localRotation = Quaternion.identity;
+            visual.transform.localScale = Vector3.one * 0.72f;
+
+            Collider[] cols = visual.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                Destroy(cols[i]);
+            }
+
+            Renderer[] renderers = visual.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return;
+        }
+
+        GameObject warhead = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        warhead.transform.SetParent(parent, false);
+        warhead.transform.localPosition = new Vector3(0f, 0.02f, 0.14f);
+        warhead.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        warhead.transform.localScale = new Vector3(0.055f, 0.16f, 0.055f);
+        Destroy(warhead.GetComponent<Collider>());
+
+        Renderer fallbackRend = warhead.GetComponent<Renderer>();
+        if (fallbackRend != null)
+        {
+            fallbackRend.material = MaterialHelper.CreateLitMaterial(fallbackRend, item != null ? item.SlotColor : new Color(1.00f, 0.60f, 0.20f));
+            fallbackRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
     }
 
@@ -286,6 +450,15 @@ public class PlayerInventory : NetworkBehaviour
             thirdPersonFlashlightLensMat = lensRend.material;
             UpdateThirdPersonLensEmission(IsFlashlightShining);
         }
+    }
+
+    private void BuildThirdPersonLandmineVisual(Transform parent)
+    {
+        GameObject pivot = new GameObject("ThirdPersonLandmine");
+        pivot.transform.SetParent(parent, false);
+        pivot.transform.localPosition = new Vector3(0f, 0.02f, 0.12f);
+        pivot.transform.localRotation = Quaternion.Euler(65f, 0f, 0f);
+        PlacedLandmine.BuildLandmineVisual(pivot.transform, isArmedPreview: false, includeBeaconLight: false, out _, out _, scale: 0.55f);
     }
 
     private GameObject CreateThirdPersonPart(Transform parent, string partName, Vector3 localPos, Vector3 localScale, Color color)
@@ -428,14 +601,27 @@ public class PlayerInventory : NetworkBehaviour
         // Drop targeted hand item key [Q]
         if (Keyboard.current.qKey.wasPressedThisFrame)
         {
-            DropSlotServerRpc(SelectedSlotIndex.Value);
+            Camera cam = ResolveOwnerCamera();
+            if (cam != null)
+            {
+                DropSlotWithAimServerRpc(SelectedSlotIndex.Value, cam.transform.position, cam.transform.forward);
+            }
+            else
+            {
+                DropSlotServerRpc(SelectedSlotIndex.Value);
+            }
+        }
+    }
+
+    private Camera ResolveOwnerCamera()
+    {
+        if (ownerCamera != null && ownerCamera.isActiveAndEnabled)
+        {
+            return ownerCamera;
         }
 
-        // Toggle Tactical Flashlight key [F] (Right Hand only)
-        if (Keyboard.current.fKey.wasPressedThisFrame)
-        {
-            ToggleFlashlight();
-        }
+        ownerCamera = GetComponentInChildren<Camera>(true);
+        return ownerCamera;
     }
 
     public void SelectSlot(int index)
@@ -601,6 +787,23 @@ public class PlayerInventory : NetworkBehaviour
     }
 
     /// <summary>
+    /// Server-authoritative: Grants default starter loadout if both hands are currently empty.
+    /// </summary>
+    public void EnsureStarterGear()
+    {
+        if (!IsServer)
+        {
+            return;
+        }
+
+        if (IsEmpty())
+        {
+            AddItem("rpg", 1);
+            AddItem("flashlight", 1);
+        }
+    }
+
+    /// <summary>
     /// Server-authoritative: Drops all carried items in the hotbar onto the ground around origin.
     /// Called when the player dies (whether from mobs, friendly fire, or hazards).
     /// </summary>
@@ -624,7 +827,7 @@ public class PlayerInventory : NetworkBehaviour
             Vector3 dropPos = origin + new Vector3(Random.Range(-0.35f, 0.35f), 0.2f, Random.Range(-0.35f, 0.35f));
             Vector3 dropVel = scatterDir.normalized * Random.Range(2.0f, 4.0f) + Vector3.up * 2.0f;
 
-            WorldItemPickup.SpawnPickup(slot.itemId.ToString(), slot.count, dropPos, dropVel);
+            WorldItemPickup.SpawnPickup(slot.itemId.ToString(), slot.count, dropPos, dropVel, slot.ammo);
             Slots[i] = default;
         }
 
@@ -690,11 +893,17 @@ public class PlayerInventory : NetworkBehaviour
     /// </summary>
     public bool AddItem(string itemId, int count = 1)
     {
+        return AddItem(itemId, count, -1);
+    }
+
+    public bool AddItem(string itemId, int count, int ammoOverride)
+    {
         if (!IsServer || string.IsNullOrEmpty(itemId) || count <= 0 || !CanAddItem(itemId, count))
         {
             return false;
         }
 
+        int slotAmmo = ammoOverride >= 0 ? ammoOverride : ItemRegistry.GetDefaultWeaponAmmo(itemId);
         int[] slotOrder = { RightHandSlotIndex, LeftHandSlotIndex };
 
         for (int orderIdx = 0; orderIdx < slotOrder.Length; orderIdx++)
@@ -707,7 +916,7 @@ public class PlayerInventory : NetworkBehaviour
 
             if (Slots[i].IsEmpty)
             {
-                Slots[i] = new InventorySlot(itemId, 1);
+                Slots[i] = new InventorySlot(itemId, 1, slotAmmo);
                 count--;
 
                 if (count <= 0)
@@ -718,6 +927,145 @@ public class PlayerInventory : NetworkBehaviour
         }
 
         return false;
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void SetRightHandAmmoServerRpc(int newAmmo, string expectedItemId)
+    {
+        if (!IsServer || Slots == null || RightHandSlotIndex >= Slots.Count || string.IsNullOrEmpty(expectedItemId))
+        {
+            return;
+        }
+
+        InventorySlot slot = Slots[RightHandSlotIndex];
+        if (slot.IsEmpty || slot.itemId.ToString() != expectedItemId)
+        {
+            return;
+        }
+
+        int maxAmmo = ItemRegistry.GetDefaultWeaponAmmo(expectedItemId);
+        int clamped = maxAmmo > 0 ? Mathf.Clamp(newAmmo, 0, maxAmmo) : Mathf.Max(0, newAmmo);
+        if (slot.ammo != clamped)
+        {
+            slot.ammo = clamped;
+            Slots[RightHandSlotIndex] = slot;
+        }
+    }
+
+    /// <summary>
+    /// Server-authoritative: Resets every carried RPG Launcher slot back to 1 shot when entering/restarting dungeon or returning to lobby.
+    /// </summary>
+    public void RefillAllRpgAmmoServer()
+    {
+        if (!IsServer || Slots == null)
+        {
+            return;
+        }
+
+        int rpgFull = ItemRegistry.GetDefaultWeaponAmmo("rpg");
+        for (int i = 0; i < Slots.Count; i++)
+        {
+            InventorySlot slot = Slots[i];
+            if (!slot.IsEmpty && slot.itemId.ToString() == "rpg" && slot.ammo != rpgFull)
+            {
+                slot.ammo = rpgFull;
+                Slots[i] = slot;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns true if and only if the player holds an expended RPG Launcher in one hand
+    /// and an RPG Rocket warhead in the other hand.
+    /// </summary>
+    public bool TryGetRpgReloadSlots(out int launcherSlotIndex, out int rocketSlotIndex)
+    {
+        launcherSlotIndex = -1;
+        rocketSlotIndex = -1;
+
+        if (Slots == null || Slots.Count < HotbarSlotCount)
+        {
+            return false;
+        }
+
+        InventorySlot left = Slots[LeftHandSlotIndex];
+        InventorySlot right = Slots[RightHandSlotIndex];
+        if (left.IsEmpty || right.IsEmpty)
+        {
+            return false;
+        }
+
+        string leftId = left.itemId.ToString();
+        string rightId = right.itemId.ToString();
+
+        if (rightId == "rpg" && leftId == "rpg_rocket" && right.ammo <= 0 && left.count >= 1)
+        {
+            launcherSlotIndex = RightHandSlotIndex;
+            rocketSlotIndex = LeftHandSlotIndex;
+            return true;
+        }
+
+        if (leftId == "rpg" && rightId == "rpg_rocket" && left.ammo <= 0 && right.count >= 1)
+        {
+            launcherSlotIndex = LeftHandSlotIndex;
+            rocketSlotIndex = RightHandSlotIndex;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Server-authoritative: Consumes the held RPG Rocket in one hand to reload the expended RPG Launcher in the other.
+    /// </summary>
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void ReloadRpgWithRocketServerRpc()
+    {
+        if (!IsServer || Slots == null)
+        {
+            return;
+        }
+
+        PlayerHealth health = GetComponent<PlayerHealth>();
+        if (health != null && health.IsDead.Value)
+        {
+            return;
+        }
+
+        RagdollController ragdoll = GetComponent<RagdollController>();
+        if (ragdoll != null && ragdoll.IsRagdolled.Value)
+        {
+            return;
+        }
+
+        if (!TryGetRpgReloadSlots(out int launcherIdx, out int rocketIdx))
+        {
+            return;
+        }
+
+        InventorySlot rocketSlot = Slots[rocketIdx];
+        rocketSlot.count--;
+        Slots[rocketIdx] = rocketSlot.count > 0 ? rocketSlot : default;
+
+        InventorySlot launcherSlot = Slots[launcherIdx];
+        launcherSlot.ammo = 1;
+        Slots[launcherIdx] = launcherSlot;
+
+        OnRpgReloadedClientRpc(launcherIdx);
+    }
+
+    [Rpc(SendTo.Owner)]
+    private void OnRpgReloadedClientRpc(int launcherSlotIndex)
+    {
+        if (playerRangedCombat == null)
+        {
+            playerRangedCombat = GetComponent<PlayerRangedCombat>();
+        }
+
+        if (playerRangedCombat != null)
+        {
+            playerRangedCombat.OnRightHandSlotSynced();
+        }
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
@@ -738,7 +1086,13 @@ public class PlayerInventory : NetworkBehaviour
         DropSlotInternal(slotIndex);
     }
 
-    private void DropSlotInternal(int index)
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void DropSlotWithAimServerRpc(int slotIndex, Vector3 aimOrigin, Vector3 aimDirection)
+    {
+        DropSlotInternal(slotIndex, aimOrigin, aimDirection);
+    }
+
+    private void DropSlotInternal(int index, Vector3? clientAimOrigin = null, Vector3? clientAimDirection = null)
     {
         if (!IsServer || Slots == null || index < 0 || index >= Slots.Count)
         {
@@ -751,9 +1105,64 @@ public class PlayerInventory : NetworkBehaviour
             return;
         }
 
-        // Spawn world pickup in front of player
-        Vector3 spawnPos = transform.position + Vector3.up * 1.0f + transform.forward * 1.2f;
-        WorldItemPickup.SpawnPickup(slot.itemId.ToString(), slot.count, spawnPos, transform.forward * 3.5f + Vector3.up * 1.5f);
+        Vector3 defaultEyeOrigin = transform.position + Vector3.up * 1.2f;
+        float pitch = playerController != null ? playerController.CameraPitch.Value : 0f;
+        Vector3 serverLookDir = (transform.rotation * Quaternion.Euler(pitch, 0f, 0f) * Vector3.forward).normalized;
+
+        Vector3 eyeOrigin = defaultEyeOrigin;
+        if (clientAimOrigin.HasValue && Vector3.Distance(clientAimOrigin.Value, defaultEyeOrigin) <= 2.2f)
+        {
+            eyeOrigin = clientAimOrigin.Value;
+        }
+
+        Vector3 aimDir = serverLookDir;
+        if (clientAimDirection.HasValue && clientAimDirection.Value.sqrMagnitude > 0.001f)
+        {
+            aimDir = clientAimDirection.Value.normalized;
+        }
+
+        // Prevent spawning inside a wall, floor, or enclosure panel if player stands close
+        const float maxSpawnOffset = 0.72f;
+        float spawnDist = maxSpawnOffset;
+        RaycastHit[] obstacleHits = Physics.SphereCastAll(eyeOrigin, 0.18f, aimDir, maxSpawnOffset + 0.15f, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < obstacleHits.Length; i++)
+        {
+            RaycastHit hit = obstacleHits[i];
+            if (hit.collider == null || hit.transform.IsChildOf(transform))
+            {
+                continue;
+            }
+
+            float safeDist = Mathf.Max(0.18f, hit.distance - 0.24f);
+            if (safeDist < spawnDist)
+            {
+                spawnDist = safeDist;
+            }
+        }
+
+        Vector3 spawnPos = eyeOrigin + aimDir * spawnDist;
+
+        // Throw crisply in the player's look direction; gentle arc lift diminishes when aiming downward
+        const float dropThrowSpeed = 5.4f;
+        float upwardArcFactor = Mathf.Clamp01(1f + aimDir.y);
+        Vector3 throwVelocity = aimDir * dropThrowSpeed + Vector3.up * (0.65f * upwardArcFactor);
+
+        GameObject spawnedObj = WorldItemPickup.SpawnPickup(
+            slot.itemId.ToString(),
+            slot.count,
+            spawnPos,
+            throwVelocity,
+            slot.ammo
+        );
+
+        if (spawnedObj != null)
+        {
+            WorldItemPickup spawnedPickup = spawnedObj.GetComponent<WorldItemPickup>();
+            if (spawnedPickup != null)
+            {
+                spawnedPickup.IgnorePlayerTemporarily(gameObject, 0.25f);
+            }
+        }
 
         Slots[index] = default;
 
@@ -1168,6 +1577,14 @@ public class PlayerInventory : NetworkBehaviour
             ToggleFlashlight();
             return true;
         }
+        else if (item.ItemId == PlacedLandmine.LandmineItemId)
+        {
+            Camera cam = ResolveOwnerCamera();
+            Vector3 origin = cam != null ? cam.transform.position : transform.position + Vector3.up * 1.2f;
+            Vector3 dir = cam != null ? cam.transform.forward : transform.forward;
+            PlaceLandmineServerRpc(RightHandSlotIndex, origin, dir);
+            return true;
+        }
 
         return false;
     }
@@ -1208,6 +1625,51 @@ public class PlayerInventory : NetworkBehaviour
                 ItemUseFeedbackClientRpc("Health is already full!", false);
             }
         }
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void PlaceLandmineServerRpc(int slotIndex, Vector3 aimOrigin, Vector3 aimDirection)
+    {
+        if (!IsServer || Slots == null || slotIndex != RightHandSlotIndex || slotIndex >= Slots.Count)
+        {
+            return;
+        }
+
+        InventorySlot slot = Slots[slotIndex];
+        if (slot.IsEmpty || slot.itemId.ToString() != PlacedLandmine.LandmineItemId)
+        {
+            return;
+        }
+
+        PlayerHealth health = GetComponent<PlayerHealth>();
+        if (health != null && health.IsDead.Value)
+        {
+            return;
+        }
+
+        RagdollController ragdoll = GetComponent<RagdollController>();
+        if (ragdoll != null && ragdoll.IsRagdolled.Value)
+        {
+            return;
+        }
+
+        if (!PlacedLandmine.TryPlaceFromPlayer(this, aimOrigin, aimDirection))
+        {
+            ItemUseFeedbackClientRpc("Aim at a nearby floor or surface to plant Land Mine!", false);
+            return;
+        }
+
+        slot.count--;
+        if (slot.count <= 0)
+        {
+            Slots[slotIndex] = default;
+        }
+        else
+        {
+            Slots[slotIndex] = slot;
+        }
+
+        ItemUseFeedbackClientRpc("Land Mine armed and planted!", true);
     }
 
     [Rpc(SendTo.Owner)]
@@ -1265,6 +1727,28 @@ public class PlayerInventory : NetworkBehaviour
                 AudioSource.PlayClipAtPoint(clink, transform.position, 0.9f);
             }
         }
+    }
+
+    /// <summary>
+    /// Counts total non-empty inventory hand slots currently held by this player.
+    /// </summary>
+    public int GetCarriedItemCount()
+    {
+        if (Slots == null)
+        {
+            return 0;
+        }
+
+        int count = 0;
+        for (int i = 0; i < Slots.Count; i++)
+        {
+            if (!Slots[i].IsEmpty)
+            {
+                count += Mathf.Max(1, Slots[i].count);
+            }
+        }
+
+        return count;
     }
 
     /// <summary>

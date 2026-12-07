@@ -22,6 +22,11 @@ public static class ItemRegistry
         public float attackRecovery = 0.55f;
         public float attackRange = 2.4f;
         public float knockbackForce = 6f;
+        public bool isExplosive = false;
+        public float explosionRadius = 6.5f;
+        public float explosionRagdollForce = 24f;
+        public float explosionUpwardLift = 11f;
+        public float explosionRagdollDuration = 3.2f;
         public int buyPrice = 25;
         public string slotColorHex = "#B0B0B0";
     }
@@ -105,9 +110,14 @@ public static class ItemRegistry
             for (int i = 0; i < assets.Length; i++)
             {
 #pragma warning disable CS0618
-                bool isLegacyMelee = assets[i] != null && assets[i].Type == ItemType.Weapon;
+                bool isRemovedWeapon = assets[i] != null &&
+                    (assets[i].Type == ItemType.Weapon ||
+                     assets[i].ItemId == "crowbar" ||
+                     assets[i].ItemId == "stun_baton" ||
+                     assets[i].ItemId == "nailgun" ||
+                     assets[i].ItemId == "shotgun");
 #pragma warning restore CS0618
-                if (assets[i] != null && !isLegacyMelee && !string.IsNullOrEmpty(assets[i].ItemId))
+                if (assets[i] != null && !isRemovedWeapon && !string.IsNullOrEmpty(assets[i].ItemId))
                 {
                     Registry[assets[i].ItemId] = assets[i];
                 }
@@ -196,7 +206,11 @@ public static class ItemRegistry
             }
 
 #pragma warning disable CS0618
-            if (type == ItemType.Weapon || data.itemId == "crowbar" || data.itemId == "stun_baton")
+            if (type == ItemType.Weapon ||
+                data.itemId == "crowbar" ||
+                data.itemId == "stun_baton" ||
+                data.itemId == "nailgun" ||
+                data.itemId == "shotgun")
             {
                 continue;
             }
@@ -221,8 +235,30 @@ public static class ItemRegistry
                 1,
                 data.buyPrice > 0 ? data.buyPrice : 25,
                 data.attackWindup > 0f ? data.attackWindup : 0.25f,
-                data.attackRecovery > 0f ? data.attackRecovery : 0.55f
+                data.attackRecovery > 0f ? data.attackRecovery : 0.55f,
+                data.isExplosive,
+                data.explosionRadius > 0f ? data.explosionRadius : 6.5f,
+                data.explosionRagdollForce > 0f ? data.explosionRagdollForce : 24f,
+                data.explosionUpwardLift > 0f ? data.explosionUpwardLift : 11f,
+                data.explosionRagdollDuration > 0f ? data.explosionRagdollDuration : 3.2f
             );
+
+            if (data.itemId == "rpg")
+            {
+                GameObject rpgVisual = Resources.Load<GameObject>("Items/RPGVisual");
+                if (rpgVisual != null)
+                {
+                    item.SetWorldVisualPrefabs(rpgVisual, rpgVisual);
+                }
+            }
+            else if (data.itemId == "rpg_rocket")
+            {
+                GameObject rocketVisual = Resources.Load<GameObject>("Items/RpgRocketVisual");
+                if (rocketVisual != null)
+                {
+                    item.SetWorldVisualPrefabs(rocketVisual, rocketVisual);
+                }
+            }
 
             Register(item);
             registeredCount++;
@@ -309,43 +345,60 @@ public static class ItemRegistry
 
     private static void RegisterDefaultItems()
     {
-        // 1. Ranged Weapons (2 items: Pneumatic Nailgun and Breaching Shotgun)
-        if (!Registry.ContainsKey("nailgun"))
+        // 1. Explosive Weapons (RPG Launcher)
+        if (!Registry.ContainsKey("rpg"))
         {
-            Register(ItemData.CreateRuntime(
-                "nailgun",
-                "Pneumatic Nailgun",
-                "Industrial heavy-duty rivet driver. Rapid-fires high-velocity steel spikes at medium range.",
+            ItemData rpgDefault = ItemData.CreateRuntime(
+                "rpg",
+                "RPG Launcher",
+                "Heavy single-shot shoulder-fired rocket launcher (1 rocket, no reload). Blasts nearby enemies and players into chaotic ragdolls.",
                 ItemType.RangedWeapon,
-                38,
-                0.45f,
-                30.0f,
-                8.0f,
-                new Color(0.95f, 0.65f, 0.15f),
+                115,
+                2.20f,
+                45.0f,
+                24.0f,
+                new Color(1.00f, 0.33f, 0.10f),
                 1,
-                90,
-                0.05f,
-                0.20f
-            ));
+                180,
+                0.08f,
+                0.85f,
+                true,
+                6.5f,
+                24.0f,
+                11.0f,
+                3.2f
+            );
+            GameObject rpgVisual = Resources.Load<GameObject>("Items/RPGVisual");
+            if (rpgVisual != null)
+            {
+                rpgDefault.SetWorldVisualPrefabs(rpgVisual, rpgVisual);
+            }
+            Register(rpgDefault);
         }
 
-        if (!Registry.ContainsKey("shotgun"))
+        if (!Registry.ContainsKey("rpg_rocket"))
         {
-            Register(ItemData.CreateRuntime(
-                "shotgun",
-                "Breaching Shotgun",
-                "Devastating short-range security shotgun. Fires heavy buckshot spreads with massive ragdoll knockback.",
-                ItemType.RangedWeapon,
-                15,
-                1.40f,
-                16.0f,
-                18.0f,
-                new Color(0.90f, 0.20f, 0.20f),
+            ItemData rocketDefault = ItemData.CreateRuntime(
+                "rpg_rocket",
+                "RPG Rocket",
+                "High-explosive rocket warhead found in the facility. Hold in one hand and an expended RPG Launcher in the other, then press [R] or Left-Click to reload.",
+                ItemType.Ammo,
+                0,
+                1.05f,
+                1.5f,
+                0.0f,
+                new Color(1.00f, 0.60f, 0.20f),
                 1,
-                120,
+                40,
                 0.10f,
-                0.70f
-            ));
+                0.25f
+            );
+            GameObject rocketVisual = Resources.Load<GameObject>("Items/RpgRocketVisual");
+            if (rocketVisual != null)
+            {
+                rocketDefault.SetWorldVisualPrefabs(rocketVisual, rocketVisual);
+            }
+            Register(rocketDefault);
         }
 
         // 3. Usable Items & Tools
@@ -373,7 +426,7 @@ public static class ItemRegistry
             Register(ItemData.CreateRuntime(
                 "flashlight",
                 "Tactical Flashlight",
-                "Heavy-duty tactical torch. Left-click or [F] to illuminate subterranean darkness.",
+                "Heavy-duty tactical torch. Left-click to illuminate subterranean darkness.",
                 ItemType.Tool,
                 0,
                 0.50f,
@@ -384,6 +437,30 @@ public static class ItemRegistry
                 15,
                 0.10f,
                 0.20f
+            ));
+        }
+
+        if (!Registry.ContainsKey("landmine"))
+        {
+            Register(ItemData.CreateRuntime(
+                "landmine",
+                "Land Mine",
+                "Placeable proximity mine (120 DMG, 5.8m AOE). Left-click to arm & plant; explodes when any player or monster steps near it.",
+                ItemType.Tool,
+                120,
+                0.60f,
+                3.5f,
+                22.0f,
+                new Color(0.85f, 0.22f, 0.16f),
+                1,
+                55,
+                0.05f,
+                0.25f,
+                true,
+                5.8f,
+                22.0f,
+                10.5f,
+                3.2f
             ));
         }
 
@@ -537,5 +614,19 @@ public static class ItemRegistry
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// Returns the default loaded magazine/chamber ammo for a fresh ranged weapon instance.
+    /// </summary>
+    public static int GetDefaultWeaponAmmo(string itemId)
+    {
+        switch (itemId)
+        {
+            case "rpg":
+                return 1;
+            default:
+                return 0;
+        }
     }
 }

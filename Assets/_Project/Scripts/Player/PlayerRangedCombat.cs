@@ -4,38 +4,66 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Dedicated ranged combat controller.
-/// Provides instant responsive trigger shooting, physical nail projectiles,
-/// buckshot spreads, magazine ammo management, tactical reloading, and procedural weapon audio.
-/// Decoupled from melee attack slow-downs and melee punch animations.
+/// Dedicated explosive ranged combat controller (RPG Launcher).
+/// Provides responsive rocket firing, single-shot chamber ammo tracking, and procedural launcher audio.
 /// </summary>
 public class PlayerRangedCombat : NetworkBehaviour
 {
-    [Header("Ammo Capacities")]
-    [SerializeField] private int nailgunMaxMag = 12;
-    [SerializeField] private int shotgunMaxMag = 4;
-    [SerializeField] private float nailgunReloadTime = 1.35f;
-    [SerializeField] private float shotgunReloadTime = 1.75f;
+    private const int WeaponKindRpg = 2;
+
+    private const float DefaultRpgExplosionRadius = 6.5f;
+    private const float DefaultRpgKnockbackSpeed = 24f;
+    private const float DefaultRpgUpwardLift = 11f;
+    private const float DefaultRpgRagdollDuration = 3.2f;
+
+    private const int RpgMaxMag = 1;
+
+    [Header("RPG & Explosion Settings")]
+    [SerializeField] private float rpgRocketSpeed = 30f;
+    [SerializeField] private float rpgReloadTime = 1.05f;
+    [SerializeField, Tooltip("Explosion blast radius in meters (easy to tweak in Inspector or Item_RPG asset).")]
+    private float rpgExplosionRadius = DefaultRpgExplosionRadius;
+    [SerializeField, Tooltip("Horizontal ragdoll launch velocity at blast center (scaled by target mass).")]
+    private float rpgExplosionKnockbackSpeed = DefaultRpgKnockbackSpeed;
+    [SerializeField, Tooltip("Vertical upward ragdoll velocity at blast center (scaled by target mass).")]
+    private float rpgExplosionUpwardLift = DefaultRpgUpwardLift;
+    [SerializeField, Tooltip("Seconds living targets remain ragdolled from an RPG blast.")]
+    private float rpgExplosionRagdollDuration = DefaultRpgRagdollDuration;
+    [SerializeField, Range(0.1f, 1.0f)] private float rpgExplosionMinDamageRatio = 0.30f;
+    [SerializeField] private float rpgPropExplosionForce = 680f;
+    [SerializeField] private float rpgSelfDamageMultiplier = 0.35f;
+    [SerializeField] private float rpgSelfKnockbackMultiplier = 0.85f;
 
     [Header("Hit Detection Layer Mask")]
     [SerializeField] private LayerMask hitMask = ~0;
 
-    private int nailgunAmmo = 12;
-    private int shotgunAmmo = 4;
+    private int optimisticRightAmmo = -1;
+    private string optimisticRightItemId = string.Empty;
+    private float optimisticExpireTime;
 
     private float fireTimer;
     private float reloadTimer;
     private float currentReloadDuration;
     private bool isReloading;
-    private string reloadingWeaponId = string.Empty;
     private string lastRightHandItemId = string.Empty;
+    private string lastLeftHandItemId = string.Empty;
 
     private PlayerInventory inventory;
     private PlayerController playerController;
+    private RagdollController ragdollController;
     private FirstPersonViewmodel viewmodel;
     private Camera playerCam;
     private AudioSource audioSource;
     private float cameraRecoilOffset = 0f;
+    private GameManager.GameState lastKnownGameState = GameManager.GameState.Lobby;
+
+    public bool IsInLobby
+    {
+        get
+        {
+            return GameManager.Instance == null || GameManager.Instance.CurrentState.Value == GameManager.GameState.Lobby;
+        }
+    }
 
     public bool IsHoldingRangedWeapon
     {
@@ -58,13 +86,31 @@ public class PlayerRangedCombat : NetworkBehaviour
             {
                 return 0;
             }
-            ItemData active = inventory.GetRightHandItem();
+
+            InventorySlot rightSlot = inventory.GetRightHandSlot();
+            if (rightSlot.IsEmpty)
+            {
+                return 0;
+            }
+
+            string rightId = rightSlot.itemId.ToString();
+            ItemData active = ItemRegistry.GetItem(rightId);
             if (active == null || active.Type != ItemType.RangedWeapon)
             {
                 return 0;
             }
 
-            return active.ItemId == "shotgun" ? shotgunAmmo : nailgunAmmo;
+            if (rightId == "rpg" && IsInLobby)
+            {
+                return RpgMaxMag;
+            }
+
+            if (optimisticRightAmmo >= 0 && Time.time < optimisticExpireTime && optimisticRightItemId == rightId)
+            {
+                return optimisticRightAmmo;
+            }
+
+            return Mathf.Max(0, rightSlot.ammo);
         }
     }
 
@@ -82,8 +128,58 @@ public class PlayerRangedCombat : NetworkBehaviour
                 return 0;
             }
 
-            return active.ItemId == "shotgun" ? shotgunMaxMag : nailgunMaxMag;
+            return active.ItemId == "rpg" ? RpgMaxMag : 0;
         }
+    }
+
+    public bool CanReloadWeapon(ItemData weapon)
+    {
+        if (weapon == null)
+        {
+            return false;
+        }
+
+        if (weapon.ItemId != "rpg" && weapon.ItemId != "rpg_rocket")
+        {
+            return false;
+        }
+
+        return CanReloadRpgWithHeldRocket();
+    }
+
+    /// <summary>
+    /// True if and only if the player is in the dungeon holding an expended RPG Launcher in one hand
+    /// and a found RPG Rocket in the other hand.
+    /// </summary>
+    public bool CanReloadRpgWithHeldRocket()
+    {
+        if (IsInLobby || inventory == null)
+        {
+            return false;
+        }
+
+        return inventory.TryGetRpgReloadSlots(out _, out _);
+    }
+
+    public void OnRightHandSlotSynced()
+    {
+        optimisticRightAmmo = -1;
+        optimisticRightItemId = string.Empty;
+    }
+
+    public void LoadFreshRpgAmmo()
+    {
+        OnRightHandSlotSynced();
+        if (IsServer && inventory != null)
+        {
+            inventory.RefillAllRpgAmmoServer();
+        }
+    }
+
+    [Rpc(SendTo.Owner)]
+    public void LoadFreshRpgAmmoClientRpc()
+    {
+        OnRightHandSlotSynced();
     }
 
     public bool IsReloading
@@ -110,6 +206,7 @@ public class PlayerRangedCombat : NetworkBehaviour
     {
         inventory = GetComponent<PlayerInventory>();
         playerController = GetComponent<PlayerController>();
+        ragdollController = GetComponent<RagdollController>();
         viewmodel = GetComponent<FirstPersonViewmodel>();
         playerCam = GetComponentInChildren<Camera>();
 
@@ -134,8 +231,8 @@ public class PlayerRangedCombat : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
-        nailgunAmmo = nailgunMaxMag;
-        shotgunAmmo = shotgunMaxMag;
+        OnRightHandSlotSynced();
+        lastKnownGameState = GameManager.Instance != null ? GameManager.Instance.CurrentState.Value : GameManager.GameState.Lobby;
     }
 
     private void Update()
@@ -143,6 +240,19 @@ public class PlayerRangedCombat : NetworkBehaviour
         if (!IsOwner)
         {
             return;
+        }
+
+        if (GameManager.Instance != null)
+        {
+            GameManager.GameState currentState = GameManager.Instance.CurrentState.Value;
+            if (currentState != lastKnownGameState)
+            {
+                lastKnownGameState = currentState;
+                if (currentState == GameManager.GameState.Lobby || currentState == GameManager.GameState.Playing)
+                {
+                    LoadFreshRpgAmmo();
+                }
+            }
         }
 
         if (playerCam == null)
@@ -174,12 +284,15 @@ public class PlayerRangedCombat : NetworkBehaviour
             playerCam.transform.localRotation = Quaternion.identity;
         }
 
-        // Detect if the usable Right Hand item changed (e.g. swapped hands or dropped weapon)
+        // Detect if either hand changed (e.g. swapped hands or dropped rocket/launcher)
         ItemData activeRightItem = inventory != null ? inventory.GetRightHandItem() : null;
+        ItemData activeLeftItem = inventory != null ? inventory.GetLeftHandItem() : null;
         string currentRightId = activeRightItem != null ? activeRightItem.ItemId : string.Empty;
-        if (currentRightId != lastRightHandItemId)
+        string currentLeftId = activeLeftItem != null ? activeLeftItem.ItemId : string.Empty;
+        if (currentRightId != lastRightHandItemId || currentLeftId != lastLeftHandItemId)
         {
             lastRightHandItemId = currentRightId;
+            lastLeftHandItemId = currentLeftId;
             if (isReloading)
             {
                 CancelReload();
@@ -192,10 +305,13 @@ public class PlayerRangedCombat : NetworkBehaviour
             fireTimer -= Time.deltaTime;
         }
 
-        // Update reload timer
         if (isReloading)
         {
-            if (activeRightItem == null || activeRightItem.ItemId != reloadingWeaponId)
+            if (ragdollController != null && ragdollController.IsRagdolled.Value)
+            {
+                CancelReload();
+            }
+            else if (!CanReloadRpgWithHeldRocket())
             {
                 CancelReload();
             }
@@ -211,6 +327,15 @@ public class PlayerRangedCombat : NetworkBehaviour
 
         if (playerController != null && !playerController.CanControl)
         {
+            if (isReloading)
+            {
+                CancelReload();
+            }
+            return;
+        }
+
+        if (ragdollController != null && ragdollController.IsRagdolled.Value)
+        {
             return;
         }
 
@@ -219,11 +344,24 @@ public class PlayerRangedCombat : NetworkBehaviour
             return;
         }
 
+        // [R] Key: Reload expended RPG if and only if holding RPG in one hand and RPG Rocket in the other
+        if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
+        {
+            if (!isReloading && CanReloadRpgWithHeldRocket())
+            {
+                StartReload();
+                return;
+            }
+        }
+
+        // Allow Left-Click while holding RPG Rocket in Right Hand + expended RPG in Left Hand
         if (!IsHoldingRangedWeapon)
         {
-            if (isReloading)
+            if (activeRightItem != null && activeRightItem.ItemId == "rpg_rocket" &&
+                Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame &&
+                !isReloading && CanReloadRpgWithHeldRocket())
             {
-                CancelReload();
+                StartReload();
             }
             return;
         }
@@ -234,43 +372,59 @@ public class PlayerRangedCombat : NetworkBehaviour
             return;
         }
 
-        // [R] Key: Tactical Reload
-        if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
-        {
-            if (!isReloading && CurrentAmmo < MaxAmmo)
-            {
-                StartReload(activeWeapon);
-                return;
-            }
-        }
-
-        // Left Click: Shoot Ranged Weapon (Right Hand only)
+        // Left Click: Fire Explosive Launcher (or begin reload if empty and rocket is held in other hand)
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
-            if (fireTimer <= 0f && !isReloading)
+            if (isReloading)
             {
-                if (CurrentAmmo <= 0)
+                return;
+            }
+
+            if (CurrentAmmo <= 0)
+            {
+                PlaySound(ProceduralWeaponAudio.GetEmptyClickClip(), 0.6f);
+                if (CanReloadRpgWithHeldRocket())
                 {
-                    // Empty gun click
-                    PlaySound(ProceduralWeaponAudio.GetEmptyClickClip(), 0.6f);
-                    StartReload(activeWeapon);
+                    StartReload();
                 }
-                else
-                {
-                    FireWeapon(activeWeapon);
-                }
+            }
+            else if (fireTimer <= 0f)
+            {
+                FireWeapon(activeWeapon);
             }
         }
     }
 
     /// <summary>
-    /// Cancels ongoing reload when the Right Hand item swaps, drops, or changes.
+    /// Synchronizes local optimistic ammo state when the Right Hand item swaps, drops, or changes.
     /// </summary>
     public void OnRightHandItemChanged()
     {
         ItemData activeRightItem = inventory != null ? inventory.GetRightHandItem() : null;
+        ItemData activeLeftItem = inventory != null ? inventory.GetLeftHandItem() : null;
         lastRightHandItemId = activeRightItem != null ? activeRightItem.ItemId : string.Empty;
+        lastLeftHandItemId = activeLeftItem != null ? activeLeftItem.ItemId : string.Empty;
+        OnRightHandSlotSynced();
         CancelReload();
+    }
+
+    private void StartReload()
+    {
+        if (!CanReloadRpgWithHeldRocket())
+        {
+            return;
+        }
+
+        isReloading = true;
+        currentReloadDuration = Mathf.Max(0.25f, rpgReloadTime);
+        reloadTimer = currentReloadDuration;
+
+        PlaySound(ProceduralWeaponAudio.GetReloadClip(), 0.75f);
+
+        if (viewmodel != null)
+        {
+            viewmodel.TriggerReloadAnimation(currentReloadDuration);
+        }
     }
 
     private void CancelReload()
@@ -282,254 +436,126 @@ public class PlayerRangedCombat : NetworkBehaviour
 
         isReloading = false;
         reloadTimer = 0f;
-        reloadingWeaponId = string.Empty;
         if (viewmodel != null)
         {
             viewmodel.CancelReloadAnimation();
         }
     }
 
-    private void StartReload(ItemData weapon)
-    {
-        isReloading = true;
-        reloadingWeaponId = weapon.ItemId;
-        currentReloadDuration = weapon.ItemId == "shotgun" ? shotgunReloadTime : nailgunReloadTime;
-        reloadTimer = currentReloadDuration;
-
-        PlaySound(ProceduralWeaponAudio.GetReloadClip(), 0.7f);
-
-        if (viewmodel != null)
-        {
-            viewmodel.TriggerReloadAnimation(currentReloadDuration);
-        }
-    }
-
     private void CompleteReload()
     {
         isReloading = false;
-        reloadingWeaponId = string.Empty;
+        reloadTimer = 0f;
 
-        ItemData activeWeapon = inventory != null ? inventory.GetRightHandItem() : null;
-        if (activeWeapon == null || activeWeapon.Type != ItemType.RangedWeapon)
+        if (!CanReloadRpgWithHeldRocket() || inventory == null)
         {
             return;
         }
 
-        if (activeWeapon.ItemId == "shotgun")
+        if (inventory.TryGetRpgReloadSlots(out int launcherIdx, out _))
         {
-            shotgunAmmo = shotgunMaxMag;
-        }
-        else
-        {
-            nailgunAmmo = nailgunMaxMag;
+            if (launcherIdx == PlayerInventory.RightHandSlotIndex)
+            {
+                optimisticRightAmmo = RpgMaxMag;
+                optimisticRightItemId = "rpg";
+                optimisticExpireTime = Time.time + 0.6f;
+            }
         }
 
-        PlaySound(ProceduralWeaponAudio.GetReloadClip(), 0.5f);
+        inventory.ReloadRpgWithRocketServerRpc();
+        fireTimer = 0.25f;
+        PlaySound(ProceduralWeaponAudio.GetReloadClip(), 0.65f);
     }
 
     private void FireWeapon(ItemData weapon)
     {
-        // 1. Deduct ammo
-        if (weapon.ItemId == "shotgun")
+        if (weapon == null || weapon.ItemId != "rpg")
         {
-            shotgunAmmo--;
-            fireTimer = 1.05f; // Heavy pump cooldown
+            return;
         }
-        else
+
+        int currentAmmo = CurrentAmmo;
+
+        // 1. Deduct per-item slot ammo & cooldown
+        if (!IsInLobby)
         {
-            nailgunAmmo--;
-            fireTimer = 0.35f; // Fast pneumatic trigger
+            int nextAmmo = Mathf.Max(0, currentAmmo - 1);
+            ApplyRightHandAmmoChange(weapon.ItemId, nextAmmo);
         }
+        fireTimer = weapon.AttackCooldown > 0f ? weapon.AttackCooldown : 2.20f;
 
         // 2. Play Audio & Viewmodel Recoil
-        if (weapon.ItemId == "shotgun")
+        PlaySound(ProceduralWeaponAudio.GetRpgLaunchClip(), 0.98f);
+
+        if (viewmodel != null)
         {
-            PlaySound(ProceduralWeaponAudio.GetShotgunShotClip(), 0.95f);
-
-            if (viewmodel != null)
-            {
-                viewmodel.TriggerRecoil(0.12f, 12f);
-                viewmodel.TriggerMuzzleFlash(new Color(1f, 0.45f, 0.15f));
-            }
-
-            PlayCameraRecoil(3.5f);
-            ExecuteShotgunBlast(weapon);
+            viewmodel.TriggerRecoil(0.18f, 14f);
+            viewmodel.TriggerMuzzleFlash(new Color(1f, 0.55f, 0.12f));
         }
-        else // nailgun
+
+        PlayCameraRecoil(4.5f);
+        ExecuteRpgShot(weapon);
+    }
+
+    private void ApplyRightHandAmmoChange(string expectedItemId, int newAmmo)
+    {
+        optimisticRightAmmo = newAmmo;
+        optimisticRightItemId = expectedItemId;
+        optimisticExpireTime = Time.time + 0.5f;
+
+        if (inventory != null)
         {
-            PlaySound(ProceduralWeaponAudio.GetNailgunShotClip(), 0.85f);
-
-            if (viewmodel != null)
-            {
-                viewmodel.TriggerRecoil(0.06f, 5.5f);
-                viewmodel.TriggerMuzzleFlash(new Color(0.2f, 0.85f, 1f));
-            }
-
-            PlayCameraRecoil(1.2f);
-            ExecuteNailgunShot(weapon);
+            inventory.SetRightHandAmmoServerRpc(newAmmo, expectedItemId);
         }
     }
 
-    private void ExecuteNailgunShot(ItemData weapon)
+    private void ExecuteRpgShot(ItemData weapon)
     {
         if (playerCam == null)
         {
             return;
         }
 
-        Vector3 spawnPos = playerCam.transform.position + playerCam.transform.forward * 0.25f + playerCam.transform.right * 0.16f - playerCam.transform.up * 0.10f;
+        Vector3 rayOrigin = playerCam.transform.position;
         Vector3 aimDir = playerCam.transform.forward;
+        float maxRange = weapon.AttackRange > 1f ? weapon.AttackRange : 45f;
 
-        // Launch physical ballistic nail projectile
-        GameObject nailObj = new GameObject("Nail_Fired");
-        nailObj.transform.position = spawnPos;
-        nailObj.transform.forward = aimDir;
+        Vector3 visualOrigin = rayOrigin + aimDir * 0.65f + playerCam.transform.right * 0.18f - playerCam.transform.up * 0.08f;
 
-        NailProjectile nail = nailObj.AddComponent<NailProjectile>();
-        nail.Initialize(aimDir, weapon.Damage, weapon.KnockbackForce, transform, this);
+        // Catch point-blank impacts directly in front of the muzzle so rockets never tunnel through close walls.
+        RaycastHit[] nearHits = Physics.SphereCastAll(rayOrigin, 0.14f, aimDir, 0.85f, hitMask, QueryTriggerInteraction.Ignore);
+        RaycastHit closestNearHit = default;
+        float bestNearDist = float.MaxValue;
+        bool hasNearHit = false;
 
-        // Also broadcast fired effect to other clients
-        FireRangedVisualClientRpc(spawnPos, aimDir, isShotgun: false);
-    }
-
-    private void ExecuteShotgunBlast(ItemData weapon)
-    {
-        if (playerCam == null)
+        for (int i = 0; i < nearHits.Length; i++)
         {
+            if (nearHits[i].collider == null || nearHits[i].transform.root == transform.root)
+            {
+                continue;
+            }
+            if (nearHits[i].distance < bestNearDist)
+            {
+                bestNearDist = nearHits[i].distance;
+                closestNearHit = nearHits[i];
+                hasNearHit = true;
+            }
+        }
+
+        if (hasNearHit)
+        {
+            DetonateRpgServerRpc(closestNearHit.point + closestNearHit.normal * 0.14f, closestNearHit.normal);
             return;
         }
 
-        Vector3 origin = playerCam.transform.position;
-        Vector3 forward = playerCam.transform.forward;
-        int pelletCount = 8;
-        float range = 18f;
+        GameObject rocketObj = new GameObject("RpgRocket_Fired");
+        rocketObj.transform.position = visualOrigin;
+        rocketObj.transform.forward = aimDir;
 
-        // Group hits by entity root transform so every connected pellet contributes to the total burst damage
-        Dictionary<Transform, ShotgunTargetHit> targetHits = new Dictionary<Transform, ShotgunTargetHit>();
-        Dictionary<Rigidbody, Vector3> propImpulses = new Dictionary<Rigidbody, Vector3>();
+        RpgRocketProjectile rocket = rocketObj.AddComponent<RpgRocketProjectile>();
+        rocket.Initialize(aimDir, rpgRocketSpeed, maxRange, transform, this, visualOnly: false);
 
-        for (int p = 0; p < pelletCount; p++)
-        {
-            Vector2 spread = Random.insideUnitCircle * 0.068f;
-            Vector3 pelletDir = (forward + playerCam.transform.right * spread.x + playerCam.transform.up * spread.y).normalized;
-
-            Vector3 endPoint = origin + pelletDir * range;
-
-            Ray ray = new Ray(origin, pelletDir);
-            RaycastHit hit;
-            bool hasHit = Physics.Raycast(ray, out hit, range, hitMask, QueryTriggerInteraction.Ignore);
-
-            if (!hasHit)
-            {
-                // Fallback SphereCast with radius 0.12f catches fast-moving abnormalities and limbs
-                hasHit = Physics.SphereCast(ray, 0.12f, out hit, range, hitMask, QueryTriggerInteraction.Ignore);
-            }
-
-            if (hasHit && hit.collider != null && !hit.transform.IsChildOf(transform))
-            {
-                endPoint = hit.point;
-
-                Transform rootTransform = hit.collider.transform.root;
-                NetworkObject netObj = hit.collider.GetComponentInParent<NetworkObject>();
-                IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
-                if (damageable == null && netObj != null)
-                {
-                    damageable = netObj.GetComponent<IDamageable>() ?? netObj.GetComponentInChildren<IDamageable>();
-                }
-
-                if (netObj != null || damageable != null)
-                {
-                    if (!targetHits.TryGetValue(rootTransform, out ShotgunTargetHit targetHit))
-                    {
-                        targetHit = new ShotgunTargetHit
-                        {
-                            NetObj = netObj,
-                            Damageable = damageable,
-                            Hits = 0,
-                            TotalDir = Vector3.zero
-                        };
-                        targetHits[rootTransform] = targetHit;
-                    }
-
-                    targetHit.Hits++;
-                    targetHit.TotalDir += pelletDir;
-                }
-                else
-                {
-                    Rigidbody propRb = hit.collider.GetComponentInParent<Rigidbody>();
-                    if (propRb != null)
-                    {
-                        if (!propImpulses.ContainsKey(propRb))
-                        {
-                            propImpulses[propRb] = Vector3.zero;
-                        }
-                        propImpulses[propRb] += pelletDir;
-                    }
-                }
-            }
-
-            // Draw fiery buckshot tracer line
-            CreateShotgunTracer(origin + playerCam.transform.forward * 0.4f + playerCam.transform.right * 0.18f - playerCam.transform.up * 0.12f, endPoint);
-        }
-
-        // Apply aggregated damage and knockback for ALL pellets that connected with each target
-        foreach (var kvp in targetHits)
-        {
-            ShotgunTargetHit target = kvp.Value;
-            int totalDamage = weapon.Damage * target.Hits;
-            Vector3 avgDir = (target.TotalDir / target.Hits).normalized;
-            Vector3 knockbackImpulse = avgDir * (weapon.KnockbackForce * (1f + 0.12f * (target.Hits - 1)));
-
-            if (target.NetObj != null)
-            {
-                RangedAttackServerRpc(target.NetObj.NetworkObjectId, totalDamage, knockbackImpulse, isHeavyHit: true);
-            }
-            else if (target.Damageable != null)
-            {
-                target.Damageable.TakeDamage(totalDamage, knockbackImpulse, isHeavyHit: true);
-            }
-
-            Rigidbody hitRb = kvp.Key.GetComponentInChildren<Rigidbody>();
-            if (hitRb != null)
-            {
-                hitRb.AddForce(knockbackImpulse * 14f, ForceMode.Impulse);
-            }
-
-            Debug.Log($"[Shotgun] Connected {target.Hits}/{pelletCount} pellets on {kvp.Key.name} for {totalDamage} total damage!");
-        }
-
-        // Push physical props
-        foreach (var kvp in propImpulses)
-        {
-            if (kvp.Key != null)
-            {
-                kvp.Key.AddForce(kvp.Value.normalized * (weapon.KnockbackForce * 16f), ForceMode.Impulse);
-            }
-        }
-
-        // Broadcast blast effect to peers
-        FireRangedVisualClientRpc(origin + forward * 0.4f, forward, isShotgun: true);
-    }
-
-    private class ShotgunTargetHit
-    {
-        public NetworkObject NetObj;
-        public IDamageable Damageable;
-        public int Hits;
-        public Vector3 TotalDir;
-    }
-
-    private void CreateShotgunTracer(Vector3 start, Vector3 end)
-    {
-        GameObject tracer = new GameObject("ShotgunTracer");
-        LineRenderer lr = tracer.AddComponent<LineRenderer>();
-        lr.startWidth = 0.045f;
-        lr.endWidth = 0.012f;
-        lr.positionCount = 2;
-        lr.SetPosition(0, start);
-        lr.SetPosition(1, end);
-        lr.material = MaterialHelper.CreateLitMaterial(lr, new Color(1f, 0.55f, 0.15f, 0.9f));
-        Destroy(tracer, 0.065f);
+        FireRangedVisualClientRpc(visualOrigin, aimDir, WeaponKindRpg);
     }
 
     private void PlayCameraRecoil(float pitchUp)
@@ -550,11 +576,126 @@ public class PlayerRangedCombat : NetworkBehaviour
     }
 
     [Rpc(SendTo.NotOwner)]
-    private void FireRangedVisualClientRpc(Vector3 origin, Vector3 direction, bool isShotgun)
+    private void FireRangedVisualClientRpc(Vector3 origin, Vector3 direction, int weaponKind)
     {
-        // Plays third-person muzzle flash and sound for other players in the lobby/dungeon
-        AudioClip clip = isShotgun ? ProceduralWeaponAudio.GetShotgunShotClip() : ProceduralWeaponAudio.GetNailgunShotClip();
-        AudioSource.PlayClipAtPoint(clip, origin, 0.75f);
+        if (weaponKind != WeaponKindRpg)
+        {
+            return;
+        }
+
+        AudioClip clip = ProceduralWeaponAudio.GetRpgLaunchClip();
+
+        // Spawn synchronized visual-only rocket so peers see the warhead fly across the room.
+        ItemData rpgData = ItemRegistry.GetItem("rpg");
+        float maxRange = rpgData != null && rpgData.AttackRange > 1f ? rpgData.AttackRange : 45f;
+        GameObject visualRocketObj = new GameObject("RpgRocket_Visual");
+        visualRocketObj.transform.position = origin;
+        visualRocketObj.transform.forward = direction;
+
+        RpgRocketProjectile visualRocket = visualRocketObj.AddComponent<RpgRocketProjectile>();
+        visualRocket.Initialize(direction, rpgRocketSpeed, maxRange, transform, null, visualOnly: true);
+
+        AudioSource.PlayClipAtPoint(clip, origin, 0.85f);
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void DetonateRpgServerRpc(Vector3 detonatePos, Vector3 surfaceNormal)
+    {
+        ItemData rpgWeapon = ItemRegistry.GetItem("rpg");
+        float maxRange = rpgWeapon != null && rpgWeapon.AttackRange > 1f ? rpgWeapon.AttackRange : 45f;
+        if (Vector3.Distance(transform.position, detonatePos) > maxRange + 14f)
+        {
+            return;
+        }
+
+        ResolveExplosionSettings(
+            rpgWeapon,
+            out float radius,
+            out float knockbackSpeed,
+            out float upwardLift,
+            out float ragdollDuration);
+
+        ApplyServerExplosion(detonatePos, surfaceNormal, rpgWeapon, radius, knockbackSpeed, upwardLift, ragdollDuration);
+        SpawnRpgExplosionVfxClientRpc(detonatePos, radius);
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void SpawnRpgExplosionVfxClientRpc(Vector3 center, float blastRadius)
+    {
+        RpgRocketProjectile.SpawnExplosionVisuals(center, blastRadius);
+    }
+
+    private void ResolveExplosionSettings(
+        ItemData weapon,
+        out float radius,
+        out float knockbackSpeed,
+        out float upwardLift,
+        out float ragdollDuration)
+    {
+        radius = weapon != null && weapon.IsExplosive && weapon.ExplosionRadius > 0f
+            ? weapon.ExplosionRadius
+            : rpgExplosionRadius;
+        if (Mathf.Abs(rpgExplosionRadius - DefaultRpgExplosionRadius) > 0.01f)
+        {
+            radius = rpgExplosionRadius;
+        }
+
+        knockbackSpeed = weapon != null && weapon.IsExplosive && weapon.ExplosionRagdollForce > 0f
+            ? weapon.ExplosionRagdollForce
+            : rpgExplosionKnockbackSpeed;
+        if (Mathf.Abs(rpgExplosionKnockbackSpeed - DefaultRpgKnockbackSpeed) > 0.01f)
+        {
+            knockbackSpeed = rpgExplosionKnockbackSpeed;
+        }
+
+        upwardLift = weapon != null && weapon.IsExplosive && weapon.ExplosionUpwardLift > 0f
+            ? weapon.ExplosionUpwardLift
+            : rpgExplosionUpwardLift;
+        if (Mathf.Abs(rpgExplosionUpwardLift - DefaultRpgUpwardLift) > 0.01f)
+        {
+            upwardLift = rpgExplosionUpwardLift;
+        }
+
+        ragdollDuration = weapon != null && weapon.IsExplosive && weapon.ExplosionRagdollDuration > 0f
+            ? weapon.ExplosionRagdollDuration
+            : rpgExplosionRagdollDuration;
+        if (Mathf.Abs(rpgExplosionRagdollDuration - DefaultRpgRagdollDuration) > 0.01f)
+        {
+            ragdollDuration = rpgExplosionRagdollDuration;
+        }
+
+        radius = Mathf.Max(0.5f, radius);
+        knockbackSpeed = Mathf.Max(0f, knockbackSpeed);
+        upwardLift = Mathf.Max(0f, upwardLift);
+        ragdollDuration = Mathf.Max(0.25f, ragdollDuration);
+    }
+
+    private void ApplyServerExplosion(
+        Vector3 center,
+        Vector3 surfaceNormal,
+        ItemData weapon,
+        float blastRadius,
+        float knockbackSpeed,
+        float upwardLift,
+        float ragdollDuration)
+    {
+        int baseDamage = weapon != null && weapon.Damage > 0 ? weapon.Damage : 115;
+
+        ExplosionUtility.ApplyServerExplosion(
+            center,
+            surfaceNormal,
+            baseDamage,
+            rpgExplosionMinDamageRatio,
+            blastRadius,
+            knockbackSpeed,
+            upwardLift,
+            ragdollDuration,
+            rpgPropExplosionForce,
+            transform,
+            NetworkObject,
+            rpgSelfDamageMultiplier,
+            rpgSelfKnockbackMultiplier
+        );
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]

@@ -164,8 +164,8 @@ public class ArmoryShopUI : MonoBehaviour
         DrawRect(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.55f));
 
         // 2. Center Dialog Box
-        float dialogW = 720f;
-        float dialogH = 530f;
+        float dialogW = Mathf.Clamp(Screen.width - 32f, 540f, 780f);
+        float dialogH = Mathf.Clamp(Screen.height - 32f, 440f, 550f);
         float x = (Screen.width - dialogW) * 0.5f;
         float y = (Screen.height - dialogH) * 0.5f;
 
@@ -179,19 +179,21 @@ public class ArmoryShopUI : MonoBehaviour
         {
             fontSize = 20,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         titleStyle.normal.textColor = new Color(0.2f, 0.85f, 1f);
-        GUI.Label(new Rect(x, y + 10f, dialogW, 26f), "FACILITY ARMORY & SALVAGE // QUARTERMASTER SHOP", titleStyle);
+        GUI.Label(new Rect(x, y + 10f, dialogW, 28f), "FACILITY ARMORY & SALVAGE // QUARTERMASTER SHOP", titleStyle);
 
         // Subheader note
         GUIStyle subStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 11,
-            alignment = TextAnchor.MiddleCenter
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true
         };
         subStyle.normal.textColor = new Color(1f, 0.82f, 0.25f);
-        GUI.Label(new Rect(x, y + 36f, dialogW, 18f), "DEFEAT MONSTERS TO HARVEST SALVAGE SCRAP  |  SELL TO QUARTERMASTER TO BUY WEAPONS", subStyle);
+        GUI.Label(new Rect(x + 12f, y + 36f, dialogW - 24f, 22f), "DEFEAT MONSTERS TO HARVEST SALVAGE SCRAP  |  SELL TO QUARTERMASTER TO BUY WEAPONS", subStyle);
 
         // Player Bank & Carried Salvage info
         PlayerWallet localWallet = FindLocalPlayerWallet();
@@ -216,19 +218,21 @@ public class ArmoryShopUI : MonoBehaviour
         {
             fontSize = 13,
             alignment = TextAnchor.MiddleLeft,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         salvageStatStyle.normal.textColor = new Color(0.25f, 0.95f, 0.55f);
-        GUI.Label(new Rect(x + 20f, y + 56f, 260f, 22f), $"CARRIED SALVAGE: ${carriedScrapValue} ({carriedScrapCount} items)", salvageStatStyle);
+        GUI.Label(new Rect(x + 20f, y + 56f, 300f, 22f), $"CARRIED SALVAGE: ${carriedScrapValue} ({carriedScrapCount} items)", salvageStatStyle);
 
         GUIStyle bankStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 13,
             alignment = TextAnchor.MiddleRight,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         bankStyle.normal.textColor = new Color(1f, 0.85f, 0f);
-        GUI.Label(new Rect(x + 285f, y + 56f, dialogW - 305f, 22f), $"COMPANY FUNDS: ${bankMoney}  |  QUOTA: ${quotaProgress}/${quotaTarget} ({daysLeft}D)", bankStyle);
+        GUI.Label(new Rect(x + 310f, y + 56f, dialogW - 330f, 22f), $"COMPANY FUNDS: ${bankMoney}  |  QUOTA: ${quotaProgress}/${quotaTarget} ({daysLeft}D)", bankStyle);
 
         // Divider
         DrawRect(new Rect(x + 15f, y + 80f, dialogW - 30f, 1.5f), new Color(0.25f, 0.35f, 0.45f, 0.8f));
@@ -301,11 +305,15 @@ public class ArmoryShopUI : MonoBehaviour
             {
                 fontSize = 13,
                 alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = true
             };
             fbStyle.normal.textColor = feedbackSuccess ? new Color(0.3f, 1f, 0.4f) : new Color(1f, 0.35f, 0.35f);
-            DrawRect(new Rect(x + 20f, y + dialogH - 64f, dialogW - 40f, 22f), new Color(0f, 0f, 0f, 0.65f));
-            GUI.Label(new Rect(x + 20f, y + dialogH - 64f, dialogW - 40f, 22f), feedbackMessage, fbStyle);
+            float fbW = dialogW - 40f;
+            float fbH = GameHUD.MeasureWrappedHeight(feedbackMessage, fbStyle, fbW - 16f, 24f, 4f);
+            float fbY = y + dialogH - 42f - fbH;
+            DrawRect(new Rect(x + 20f, fbY, fbW, fbH), new Color(0f, 0f, 0f, 0.65f));
+            GUI.Label(new Rect(x + 20f, fbY, fbW, fbH), feedbackMessage, fbStyle);
         }
 
         // 6. Close Button
@@ -329,10 +337,11 @@ public class ArmoryShopUI : MonoBehaviour
             {
                 fontSize = 12,
                 alignment = TextAnchor.MiddleLeft,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             qsStyle.normal.textColor = new Color(0.85f, 1f, 0.85f);
-            GUI.Label(new Rect(x + 26f, contentTopY + 4f, 320f, 20f), $"Carrying ${carriedScrapValue} in monster scrap! Cash in to buy weapons.", qsStyle);
+            GUI.Label(new Rect(x + 26f, contentTopY + 4f, dialogW - 285f, 20f), $"Carrying ${carriedScrapValue} in monster scrap! Cash in to buy weapons.", qsStyle);
 
             if (GUI.Button(new Rect(x + dialogW - 250f, contentTopY + 3f, 230f, 22f), $"QUICK SELL ALL SCRAP (+${carriedScrapValue} TO FUNDS)"))
             {
@@ -353,7 +362,7 @@ public class ArmoryShopUI : MonoBehaviour
         {
             ItemData it = allItems[i];
 #pragma warning disable CS0618
-            bool isPurchasable = it != null && it.Type != ItemType.Scrap && it.Type != ItemType.Weapon;
+            bool isPurchasable = it != null && it.Type != ItemType.Scrap && it.Type != ItemType.Ammo && it.Type != ItemType.Weapon;
 #pragma warning restore CS0618
             if (isPurchasable)
             {
@@ -369,7 +378,7 @@ public class ArmoryShopUI : MonoBehaviour
             {
                 ItemData it = allItems[i];
 #pragma warning disable CS0618
-                bool isPurchasable = it != null && it.Type != ItemType.Scrap && it.Type != ItemType.Weapon;
+                bool isPurchasable = it != null && it.Type != ItemType.Scrap && it.Type != ItemType.Ammo && it.Type != ItemType.Weapon;
 #pragma warning restore CS0618
                 if (isPurchasable)
                 {
@@ -378,21 +387,18 @@ public class ArmoryShopUI : MonoBehaviour
             }
         }
 
-        float contentH = Mathf.Max(scrollRect.height, shopItems.Count * 56f);
-        Rect contentRect = new Rect(0f, 0f, scrollRect.width - 18f, contentH);
-
-        scrollPos = GUI.BeginScrollView(scrollRect, scrollPos, contentRect);
-
         GUIStyle itemNameStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 13,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         itemNameStyle.normal.textColor = Color.white;
 
         GUIStyle itemStatStyle = new GUIStyle(GUI.skin.label)
         {
-            fontSize = 11
+            fontSize = 11,
+            wordWrap = true
         };
         itemStatStyle.normal.textColor = new Color(0.75f, 0.78f, 0.82f);
 
@@ -400,10 +406,52 @@ public class ArmoryShopUI : MonoBehaviour
         {
             fontSize = 14,
             alignment = TextAnchor.MiddleRight,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         priceStyle.normal.textColor = new Color(1f, 0.85f, 0.1f);
 
+        float itemW = scrollRect.width - 18f;
+        float descW = Mathf.Max(220f, itemW - 262f);
+
+        List<string> itemStatTexts = new List<string>(shopItems.Count);
+        List<float> rowHeights = new List<float>(shopItems.Count);
+        float totalContentH = 0f;
+
+        for (int i = 0; i < shopItems.Count; i++)
+        {
+            ItemData item = shopItems[i];
+            if (item == null)
+            {
+                itemStatTexts.Add(string.Empty);
+                rowHeights.Add(0f);
+                continue;
+            }
+
+            string statText;
+            if (item.Type == ItemType.RangedWeapon)
+            {
+                string blastNote = item.IsExplosive ? $" (AOE {item.ExplosionRadius:0.0}m)" : "";
+                statText = $"Dmg: {item.Damage}{blastNote}  |  Speed: {item.AttackCooldown:0.00}s  |  Knockback: {item.KnockbackForce:0.0}  |  Rng: {item.AttackRange:0}m";
+            }
+            else
+            {
+                statText = item.Description;
+            }
+
+            float descH = GameHUD.MeasureWrappedHeight(statText, itemStatStyle, descW, 20f, 4f);
+            float rowH = Mathf.Max(52f, 28f + descH);
+            itemStatTexts.Add(statText);
+            rowHeights.Add(rowH);
+            totalContentH += rowH + 6f;
+        }
+
+        float contentH = Mathf.Max(scrollRect.height, totalContentH);
+        Rect contentRect = new Rect(0f, 0f, itemW, contentH);
+
+        scrollPos = GUI.BeginScrollView(scrollRect, scrollPos, contentRect);
+
+        float curY = 0f;
         for (int i = 0; i < shopItems.Count; i++)
         {
             ItemData item = shopItems[i];
@@ -412,38 +460,32 @@ public class ArmoryShopUI : MonoBehaviour
                 continue;
             }
 
-            float itemY = i * 56f;
-            float itemW = contentRect.width;
+            float itemY = curY;
+            float rowH = rowHeights[i];
+            curY += rowH + 6f;
 
             // Row background
             Color rowColor = (i % 2 == 0)
                 ? new Color(0.12f, 0.14f, 0.17f, 0.75f)
                 : new Color(0.15f, 0.17f, 0.20f, 0.75f);
-            DrawRect(new Rect(0f, itemY, itemW, 50f), rowColor);
+            DrawRect(new Rect(0f, itemY, itemW, rowH), rowColor);
 
             // Colored slot accent chip
-            DrawRect(new Rect(6f, itemY + 7f, 36f, 36f), item.SlotColor);
+            DrawRect(new Rect(6f, itemY + (rowH - 36f) * 0.5f, 36f, 36f), item.SlotColor);
 
             // Item Name & Type
-            string typeLabel = item.Type == ItemType.RangedWeapon ? "Ranged" : item.Type.ToString();
-            GUI.Label(new Rect(50f, itemY + 4f, 260f, 20f), $"{item.DisplayName}  [{typeLabel}]", itemNameStyle);
+            string typeLabel = item.Type == ItemType.RangedWeapon
+                ? (item.IsExplosive ? "Explosive" : "Launcher")
+                : item.Type.ToString();
+            GUI.Label(new Rect(50f, itemY + 5f, descW, 20f), $"{item.DisplayName}  [{typeLabel}]", itemNameStyle);
 
-            // Stats / Description
-            string statText;
-            if (item.Type == ItemType.RangedWeapon)
-            {
-                string pelletNote = item.ItemId == "shotgun" ? "x8" : "";
-                statText = $"Dmg: {item.Damage}{pelletNote}  |  Speed: {item.AttackCooldown:0.00}s  |  Knockback: {item.KnockbackForce:0.0}  |  Rng: {item.AttackRange:0}m";
-            }
-            else
-            {
-                statText = item.Description;
-            }
-            GUI.Label(new Rect(50f, itemY + 24f, 320f, 22f), statText, itemStatStyle);
+            // Stats / Description (expanded height prevents 2-line cutoffs)
+            float descH = Mathf.Max(20f, rowH - 28f);
+            GUI.Label(new Rect(50f, itemY + 25f, descW, descH), itemStatTexts[i], itemStatStyle);
 
             // Price tag
             int cost = item.BuyPrice > 0 ? item.BuyPrice : 25;
-            GUI.Label(new Rect(itemW - 200f, itemY + 12f, 75f, 26f), $"${cost}", priceStyle);
+            GUI.Label(new Rect(itemW - 200f, itemY + (rowH - 26f) * 0.5f, 75f, 26f), $"${cost}", priceStyle);
 
             // Buy Button
             bool canAfford = bankMoney >= cost;
@@ -469,7 +511,7 @@ public class ArmoryShopUI : MonoBehaviour
             }
 
             GUI.enabled = (canAfford || canAffordWithScrap) && hasSpace && localInventory != null;
-            if (GUI.Button(new Rect(itemW - 115f, itemY + 10f, 105f, 30f), buyLabel))
+            if (GUI.Button(new Rect(itemW - 115f, itemY + (rowH - 30f) * 0.5f, 105f, 30f), buyLabel))
             {
                 if (localInventory != null)
                 {
@@ -511,10 +553,11 @@ public class ArmoryShopUI : MonoBehaviour
         {
             fontSize = 13,
             alignment = TextAnchor.MiddleLeft,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         summaryStyle.normal.textColor = new Color(0.3f, 1f, 0.55f);
-        GUI.Label(new Rect(x + 26f, contentTopY + 7f, 320f, 20f), $"TOTAL SALVAGE CARRIED: ${carriedScrapValue} ({carriedScrapCount} items)", summaryStyle);
+        GUI.Label(new Rect(x + 26f, contentTopY + 7f, dialogW - 280f, 20f), $"TOTAL SALVAGE CARRIED: ${carriedScrapValue} ({carriedScrapCount} items)", summaryStyle);
 
         GUI.enabled = carriedScrapValue > 0 && localInventory != null;
         if (GUI.Button(new Rect(x + dialogW - 245f, contentTopY + 4f, 225f, 26f), $"SELL ALL SALVAGE (+${carriedScrapValue} TO FUNDS)"))
@@ -560,7 +603,8 @@ public class ArmoryShopUI : MonoBehaviour
             GUIStyle guideStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 12,
-                alignment = TextAnchor.MiddleCenter
+                alignment = TextAnchor.UpperCenter,
+                wordWrap = true
             };
             guideStyle.normal.textColor = new Color(0.8f, 0.85f, 0.9f);
 
@@ -570,26 +614,25 @@ public class ArmoryShopUI : MonoBehaviour
                                "• Relic Circuitry ($150) — Shadow Prowlers & Tech Constructs\n" +
                                "• Anomalous Sensor ($75) — Stalkers & Security Drones\n" +
                                "• Salvaged Plating ($40) — Hive Swarmers & Mutants\n\n" +
-                               "Extract alive with scrap in your hands to sell here and buy firearms!";
-            GUI.Label(new Rect(scrollRect.x + 20f, scrollRect.y + 60f, scrollRect.width - 40f, 160f), guideText, guideStyle);
+                               "Extract alive with scrap in your hands or on the pad to sell here and buy explosives & gear!";
+            float guideW = scrollRect.width - 40f;
+            float guideH = GameHUD.MeasureWrappedHeight(guideText, guideStyle, guideW, 180f, 10f);
+            GUI.Label(new Rect(scrollRect.x + 20f, scrollRect.y + 62f, guideW, guideH), guideText, guideStyle);
             return;
         }
-
-        float contentH = Mathf.Max(scrollRect.height, occupiedSlots.Count * 56f);
-        Rect contentRect = new Rect(0f, 0f, scrollRect.width - 18f, contentH);
-
-        sellScrollPos = GUI.BeginScrollView(scrollRect, sellScrollPos, contentRect);
 
         GUIStyle itemNameStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 13,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         itemNameStyle.normal.textColor = Color.white;
 
         GUIStyle itemDescStyle = new GUIStyle(GUI.skin.label)
         {
-            fontSize = 11
+            fontSize = 11,
+            wordWrap = true
         };
         itemDescStyle.normal.textColor = new Color(0.75f, 0.85f, 0.82f);
 
@@ -597,9 +640,17 @@ public class ArmoryShopUI : MonoBehaviour
         {
             fontSize = 14,
             alignment = TextAnchor.MiddleRight,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = false
         };
         payoutStyle.normal.textColor = new Color(0.3f, 1f, 0.5f);
+
+        float itemW = scrollRect.width - 18f;
+        float descW = Mathf.Max(220f, itemW - 252f);
+        float contentH = Mathf.Max(scrollRect.height, occupiedSlots.Count * 58f);
+        Rect contentRect = new Rect(0f, 0f, itemW, contentH);
+
+        sellScrollPos = GUI.BeginScrollView(scrollRect, sellScrollPos, contentRect);
 
         for (int i = 0; i < occupiedSlots.Count; i++)
         {
@@ -611,22 +662,21 @@ public class ArmoryShopUI : MonoBehaviour
                 continue;
             }
 
-            float itemY = i * 56f;
-            float itemW = contentRect.width;
+            float itemY = i * 58f;
 
             // Row background
             Color rowColor = (i % 2 == 0)
                 ? new Color(0.12f, 0.14f, 0.17f, 0.75f)
                 : new Color(0.15f, 0.17f, 0.20f, 0.75f);
-            DrawRect(new Rect(0f, itemY, itemW, 50f), rowColor);
+            DrawRect(new Rect(0f, itemY, itemW, 52f), rowColor);
 
             // Colored slot accent chip
-            DrawRect(new Rect(6f, itemY + 7f, 36f, 36f), item.SlotColor);
+            DrawRect(new Rect(6f, itemY + 8f, 36f, 36f), item.SlotColor);
 
             // Item Name & Count
             string stackTag = slot.count > 1 ? $"  x{slot.count}" : "";
             string handLabel = slotIdx == PlayerInventory.RightHandSlotIndex ? "Right Hand" : "Left Hand";
-            GUI.Label(new Rect(50f, itemY + 4f, 260f, 20f), $"{item.DisplayName}{stackTag}  [{handLabel}]", itemNameStyle);
+            GUI.Label(new Rect(50f, itemY + 4f, descW, 20f), $"{item.DisplayName}{stackTag}  [{handLabel}]", itemNameStyle);
 
             // Value calculation
             int payout;
@@ -641,13 +691,13 @@ public class ArmoryShopUI : MonoBehaviour
                 payout = Mathf.Max(5, Mathf.RoundToInt(item.BuyPrice * 0.5f * slot.count));
                 valueNote = $"Equipment Resale: ${Mathf.RoundToInt(item.BuyPrice * 0.5f)} ea (50% Refund)";
             }
-            GUI.Label(new Rect(50f, itemY + 24f, 320f, 22f), valueNote, itemDescStyle);
+            GUI.Label(new Rect(50f, itemY + 24f, descW, 24f), valueNote, itemDescStyle);
 
             // Payout readout
-            GUI.Label(new Rect(itemW - 190f, itemY + 12f, 85f, 26f), $"+${payout}", payoutStyle);
+            GUI.Label(new Rect(itemW - 190f, itemY + 13f, 85f, 26f), $"+${payout}", payoutStyle);
 
             // Sell Button
-            if (GUI.Button(new Rect(itemW - 95f, itemY + 10f, 85f, 30f), "SELL"))
+            if (GUI.Button(new Rect(itemW - 95f, itemY + 11f, 85f, 30f), "SELL"))
             {
                 if (localInventory != null)
                 {

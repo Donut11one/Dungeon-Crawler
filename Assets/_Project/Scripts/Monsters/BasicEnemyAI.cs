@@ -114,6 +114,7 @@ public class BasicEnemyAI : NetworkBehaviour
     private Renderer bodyRenderer;
     private readonly List<Renderer> eyeRenderers = new();
     private MaterialPropertyBlock propBlock;
+    private static readonly RaycastHit[] groundRayHits = new RaycastHit[16];
 
     private void Awake()
     {
@@ -307,25 +308,37 @@ public class BasicEnemyAI : NetworkBehaviour
         float scale = data.modelScale > 0.1f ? data.modelScale : 1f;
         transform.localScale = Vector3.one * scale;
 
+        // Replace any legacy CapsuleCollider with character-fitted MeshCollider
+        CapsuleCollider legacyCapsule = GetComponent<CapsuleCollider>();
+        if (legacyCapsule != null)
+        {
+            Destroy(legacyCapsule);
+        }
+
+        CharacterMeshCollider meshColGen = GetComponent<CharacterMeshCollider>();
+        if (meshColGen == null)
+        {
+            meshColGen = gameObject.AddComponent<CharacterMeshCollider>();
+        }
+        meshColGen.EnsureColliderReady(evaluateIdleAnimator: true);
+
         if (agent != null)
         {
-            agent.radius = 0.45f * scale;
-            agent.height = 1.8f * scale;
+            float estRadius = 0.45f * scale;
+            float estHeight = 1.8f * scale;
+
+            if (meshColGen.TryGetCombinedWorldBounds(out Bounds b) && b.size.sqrMagnitude > 0.01f)
+            {
+                estRadius = Mathf.Clamp(Mathf.Min(b.extents.x, b.extents.z), 0.3f, 0.7f);
+                estHeight = Mathf.Clamp(b.size.y, 0.6f, 2.8f);
+            }
+
+            agent.radius = estRadius;
+            agent.height = estHeight;
             if (agent.enabled)
             {
                 agent.speed = wanderSpeed;
             }
-        }
-
-        CapsuleCollider col = GetComponent<CapsuleCollider>();
-        if (col != null)
-        {
-            // Note: transform.localScale already scales the collider proportionally in world space.
-            // Keeping local collider normalized (radius 0.45, height 1.8, center 0.9)
-            // ensures the bottom of the capsule remains exactly at y = 0 (the feet).
-            col.radius = 0.45f;
-            col.height = 1.8f;
-            col.center = new Vector3(0f, 0.9f, 0f);
         }
 
         SnapToGround();
@@ -333,25 +346,23 @@ public class BasicEnemyAI : NetworkBehaviour
     }
 
     /// <summary>
-    /// Snaps the enemy firmly to the ground surface using physics raycasting and NavMesh warping.
-    /// Prevents enemies from hovering in the air after spawning or scene loading.
+    /// Snaps the enemy firmly to the floor surface using self-excluding physics raycasting
+    /// and vertically bounded NavMesh warping (never snapping onto its own capsule or a roof).
     /// </summary>
     public void SnapToGround()
     {
+        if (NetworkObject != null && IsSpawned && !IsServer)
+        {
+            return;
+        }
+
         Vector3 currentPos = transform.position;
         float groundY = currentPos.y;
-        bool foundGround = false;
+        bool foundGround = TryFindFloorY(currentPos, transform, out groundY);
 
-        // 1. Raycast down from above the enemy to find physical floor surface
-        Vector3 rayStart = currentPos + Vector3.up * 2.5f;
-        if (Physics.Raycast(rayStart, Vector3.down, out RaycastHit hit, 10f, ~0, QueryTriggerInteraction.Ignore))
+        if (!foundGround && NavMesh.SamplePosition(currentPos, out NavMeshHit fallbackNavHit, 4f, NavMesh.AllAreas))
         {
-            groundY = hit.point.y;
-            foundGround = true;
-        }
-        else if (NavMesh.SamplePosition(currentPos, out NavMeshHit navHit, 6f, NavMesh.AllAreas))
-        {
-            groundY = navHit.position.y;
+            groundY = fallbackNavHit.position.y;
             foundGround = true;
         }
 
@@ -360,21 +371,70 @@ public class BasicEnemyAI : NetworkBehaviour
             transform.position = new Vector3(currentPos.x, groundY, currentPos.z);
         }
 
-        // 2. Warp NavMeshAgent to NavMesh surface so it doesn't float
+        // Warp NavMeshAgent to nearby floor NavMesh without ever jumping vertically onto a ceiling/roof
         if (agent != null && agent.enabled)
         {
-            if (NavMesh.SamplePosition(transform.position, out NavMeshHit navHit, 6f, NavMesh.AllAreas))
+            if (NavMesh.SamplePosition(transform.position, out NavMeshHit navHit, 2.5f, NavMesh.AllAreas) &&
+                (!foundGround || Mathf.Abs(navHit.position.y - groundY) <= 1.25f))
             {
                 agent.Warp(navHit.position);
             }
         }
 
-        // 3. Keep Rigidbody in sync
+        // Keep Rigidbody in sync
         Rigidbody rb = GetComponent<Rigidbody>();
         if (rb != null)
         {
             rb.position = transform.position;
         }
+    }
+
+    /// <summary>
+    /// Finds the highest solid floor below (referencePos + 1.4m), ignoring selfRoot,
+    /// other actors, and dungeon ceiling/roof slabs.
+    /// </summary>
+    public static bool TryFindFloorY(Vector3 referencePos, Transform selfRoot, out float floorY)
+    {
+        Vector3 rayStart = referencePos + Vector3.up * 1.4f;
+        int hitCount = Physics.RaycastNonAlloc(rayStart, Vector3.down, groundRayHits, 10f, ~0, QueryTriggerInteraction.Ignore);
+
+        float closestDist = float.MaxValue;
+        floorY = referencePos.y;
+        bool found = false;
+
+        for (int i = 0; i < hitCount; i++)
+        {
+            RaycastHit hit = groundRayHits[i];
+            Collider col = hit.collider;
+            if (col == null)
+            {
+                continue;
+            }
+
+            if (selfRoot != null && col.transform.IsChildOf(selfRoot))
+            {
+                continue;
+            }
+
+            if (col.GetComponentInParent<EnemyHealth>() != null || col.GetComponentInParent<PlayerController>() != null)
+            {
+                continue;
+            }
+
+            if (col.gameObject.name.IndexOf("Ceiling", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                continue;
+            }
+
+            if (hit.distance < closestDist)
+            {
+                closestDist = hit.distance;
+                floorY = hit.point.y;
+                found = true;
+            }
+        }
+
+        return found;
     }
 
     private void ApplyColor(Renderer rend, Color color)
@@ -552,6 +612,11 @@ public class BasicEnemyAI : NetworkBehaviour
         Transform closest = null;
         float closestDist = float.MaxValue;
         Vector3 eyePos = transform.position + Vector3.up * (1.2f * transform.localScale.y);
+        CharacterMeshCollider cmc = GetComponent<CharacterMeshCollider>();
+        if (cmc != null && cmc.TryGetCombinedWorldBounds(out Bounds eyeBounds))
+        {
+            eyePos = new Vector3(transform.position.x, Mathf.Lerp(eyeBounds.min.y, eyeBounds.max.y, 0.75f), transform.position.z);
+        }
 
         foreach (NetworkClient client in NetworkManager.Singleton.ConnectedClientsList)
         {

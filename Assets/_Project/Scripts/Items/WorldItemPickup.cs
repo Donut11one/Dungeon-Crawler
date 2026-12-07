@@ -1,5 +1,6 @@
 using Unity.Collections;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 
 /// <summary>
@@ -23,13 +24,45 @@ public class WorldItemPickup : WorldPickup
         NetworkVariableWritePermission.Server
     );
 
+    public NetworkVariable<int> Ammo = new NetworkVariable<int>(
+        -1,
+        NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server
+    );
+
+    [Header("Drop Physics")]
+    [SerializeField] private float gravityMultiplier = 2.6f;
+    [SerializeField] private float airLinearDamping = 0.35f;
+    [SerializeField] private float airAngularDamping = 2.5f;
+    [SerializeField] private float groundedLinearDamping = 7.5f;
+    [SerializeField] private float groundedAngularDamping = 14.0f;
+    [SerializeField] private float groundedLateralBrake = 9.0f;
+
     private SphereCollider triggerCol;
     private SphereCollider solidCol;
     private Rigidbody rb;
     private GameObject visualMesh;
     private float spinPhase;
-    private float settleTimer = 2.0f;
-    private bool hasSettled = false;
+    private float spawnPhysicsTime;
+    private bool isGrounded;
+    private static PhysicsMaterial cachedDropPhysicsMaterial;
+
+    private static PhysicsMaterial GetDropPhysicsMaterial()
+    {
+        if (cachedDropPhysicsMaterial == null)
+        {
+            cachedDropPhysicsMaterial = new PhysicsMaterial("PickupHighFriction")
+            {
+                dynamicFriction = 1f,
+                staticFriction = 1f,
+                frictionCombine = PhysicsMaterialCombine.Maximum,
+                bounciness = 0f,
+                bounceCombine = PhysicsMaterialCombine.Minimum
+            };
+        }
+
+        return cachedDropPhysicsMaterial;
+    }
 
     private void Awake()
     {
@@ -46,6 +79,7 @@ public class WorldItemPickup : WorldPickup
             solidCol.isTrigger = false;
             solidCol.radius = 0.22f;
         }
+        solidCol.sharedMaterial = GetDropPhysicsMaterial();
 
         if (cols.Length > 1)
         {
@@ -59,15 +93,18 @@ public class WorldItemPickup : WorldPickup
         triggerCol.radius = 0.85f;
 
         rb = GetComponent<Rigidbody>();
-        if (rb != null)
+        if (rb == null)
         {
-            rb.mass = 1.2f;
-            rb.linearDamping = 1.0f;
-            rb.angularDamping = 1.5f;
-            rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            rb = gameObject.AddComponent<Rigidbody>();
         }
+        rb.mass = 1.6f;
+        rb.linearDamping = airLinearDamping;
+        rb.angularDamping = airAngularDamping;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
 
         spinPhase = Random.Range(0f, Mathf.PI * 2f);
+        spawnPhysicsTime = Time.time;
     }
 
     public override void OnNetworkSpawn()
@@ -75,6 +112,15 @@ public class WorldItemPickup : WorldPickup
         base.OnNetworkSpawn();
         ItemRegistry.Initialize();
         ItemId.OnValueChanged += OnItemIdChanged;
+        Ammo.OnValueChanged += OnAmmoChanged;
+
+        // Server simulates drop gravity, tumbling, and blast physics; clients replicate smoothly via NetworkTransform.
+        if (rb != null)
+        {
+            rb.isKinematic = !IsServer;
+            rb.useGravity = IsServer;
+        }
+
         SetupVisuals();
     }
 
@@ -82,11 +128,17 @@ public class WorldItemPickup : WorldPickup
     {
         base.OnNetworkDespawn();
         ItemId.OnValueChanged -= OnItemIdChanged;
+        Ammo.OnValueChanged -= OnAmmoChanged;
     }
 
     private void OnItemIdChanged(FixedString32Bytes previous, FixedString32Bytes current)
     {
         SetupVisuals();
+    }
+
+    private void OnAmmoChanged(int previous, int current)
+    {
+        UpdateRpgWarheadVisual();
     }
 
     private void SetupVisuals()
@@ -106,6 +158,12 @@ public class WorldItemPickup : WorldPickup
             visualMesh = Instantiate(data.WorldPrefab, transform);
             visualMesh.transform.localPosition = Vector3.zero;
             visualMesh.transform.localRotation = Quaternion.identity;
+            StripColliders(visualMesh);
+            if (idStr == "rpg_rocket")
+            {
+                AddLight(visualMesh, displayColor, 1.8f, 0.85f);
+            }
+            UpdateRpgWarheadVisual();
             return;
         }
 
@@ -115,6 +173,25 @@ public class WorldItemPickup : WorldPickup
         visualMesh.transform.localRotation = Quaternion.identity;
 
         ConstructProceduralVisual(visualMesh, idStr, displayColor);
+        UpdateRpgWarheadVisual();
+    }
+
+    private void UpdateRpgWarheadVisual()
+    {
+        if (visualMesh == null || ItemId.Value.ToString() != "rpg")
+        {
+            return;
+        }
+
+        bool hasWarhead = Ammo.Value != 0;
+        Transform[] children = visualMesh.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < children.Length; i++)
+        {
+            if (children[i] != null && children[i].name.IndexOf("rocket", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                children[i].gameObject.SetActive(hasWarhead);
+            }
+        }
     }
 
     private void ConstructProceduralVisual(GameObject parent, string id, Color color)
@@ -236,23 +313,93 @@ public class WorldItemPickup : WorldPickup
                 ApplyMaterial(torch, new Color(0.85f, 0.70f, 0.15f));
                 break;
 
-            case "nailgun":
-            case "shotgun":
-                // Heavy firearm frame
-                GameObject gunBody = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                gunBody.transform.parent = parent.transform;
-                gunBody.transform.localPosition = Vector3.zero;
-                gunBody.transform.localScale = new Vector3(0.10f, 0.16f, 0.45f);
-                StripColliders(gunBody);
-                ApplyMaterial(gunBody, color);
+            case PlacedLandmine.LandmineItemId:
+                PlacedLandmine.BuildLandmineVisual(parent.transform, isArmedPreview: false, includeBeaconLight: false, out _, out _, scale: 0.85f);
+                break;
 
-                GameObject barrel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                barrel.transform.parent = parent.transform;
-                barrel.transform.localPosition = new Vector3(0f, 0.04f, 0.24f);
-                barrel.transform.localScale = new Vector3(0.06f, 0.15f, 0.06f);
-                barrel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                StripColliders(barrel);
-                ApplyMaterial(barrel, new Color(0.2f, 0.2f, 0.22f));
+            case "rpg":
+                GameObject rpgVisual = Resources.Load<GameObject>("Items/RPGVisual");
+                GameObject spawnedRpg = null;
+                if (rpgVisual != null)
+                {
+                    spawnedRpg = Instantiate(rpgVisual, parent.transform);
+                    spawnedRpg.transform.localScale = Vector3.one;
+                }
+#if UNITY_EDITOR
+                else
+                {
+                    GameObject fbx = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Art/Models/Items/RPG.fbx");
+                    if (fbx != null)
+                    {
+                        spawnedRpg = Instantiate(fbx, parent.transform);
+                        spawnedRpg.transform.localScale = Vector3.one * 0.47f;
+                        Material mat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/RPGLauncherMaterial.mat");
+                        if (mat != null)
+                        {
+                            Renderer[] rends = spawnedRpg.GetComponentsInChildren<Renderer>(true);
+                            for (int i = 0; i < rends.Length; i++)
+                            {
+                                rends[i].sharedMaterial = mat;
+                            }
+                        }
+                    }
+                }
+#endif
+
+                if (spawnedRpg != null)
+                {
+                    spawnedRpg.transform.localPosition = Vector3.zero;
+                    spawnedRpg.transform.localRotation = Quaternion.identity;
+                    StripColliders(spawnedRpg);
+                    Transform[] rpgChildren = spawnedRpg.GetComponentsInChildren<Transform>(true);
+                    for (int i = 0; i < rpgChildren.Length; i++)
+                    {
+                        if (rpgChildren[i].name.IndexOf("empty", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            Destroy(rpgChildren[i].gameObject);
+                        }
+                    }
+                }
+                else
+                {
+                    GameObject tube = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    tube.transform.parent = parent.transform;
+                    tube.transform.localPosition = Vector3.zero;
+                    tube.transform.localScale = new Vector3(0.11f, 0.36f, 0.11f);
+                    tube.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    StripColliders(tube);
+                    ApplyMaterial(tube, new Color(0.28f, 0.34f, 0.24f));
+                }
+                break;
+
+            case "rpg_rocket":
+                GameObject rocketVisualPrefab = Resources.Load<GameObject>("Items/RpgRocketVisual");
+                if (rocketVisualPrefab != null)
+                {
+                    GameObject spawnedRocket = Instantiate(rocketVisualPrefab, parent.transform);
+                    spawnedRocket.transform.localPosition = Vector3.zero;
+                    spawnedRocket.transform.localRotation = Quaternion.identity;
+                    StripColliders(spawnedRocket);
+                }
+                else
+                {
+                    GameObject rocketShaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    rocketShaft.transform.parent = parent.transform;
+                    rocketShaft.transform.localPosition = Vector3.zero;
+                    rocketShaft.transform.localScale = new Vector3(0.08f, 0.22f, 0.08f);
+                    rocketShaft.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    StripColliders(rocketShaft);
+                    ApplyMaterial(rocketShaft, new Color(0.26f, 0.34f, 0.20f));
+
+                    GameObject noseCone = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    noseCone.transform.parent = parent.transform;
+                    noseCone.transform.localPosition = new Vector3(0f, 0f, 0.20f);
+                    noseCone.transform.localScale = new Vector3(0.11f, 0.11f, 0.16f);
+                    StripColliders(noseCone);
+                    ApplyMaterial(noseCone, color, true);
+                }
+
+                AddLight(parent, color, 1.8f, 0.85f);
                 break;
 
             default:
@@ -312,23 +459,146 @@ public class WorldItemPickup : WorldPickup
             return;
         }
 
-        // On server: After launch velocity settles or time elapses, lock rigidbody
-        if (IsServer && !hasSettled && rb != null)
-        {
-            settleTimer -= Time.deltaTime;
-            if (settleTimer <= 0f || rb.linearVelocity.sqrMagnitude < 0.02f)
-            {
-                hasSettled = true;
-                rb.isKinematic = true;
-            }
-        }
-
         // Gentle bob and spin animation for the visual mesh
         if (visualMesh != null)
         {
-            float bob = Mathf.Sin(Time.time * 2.5f + spinPhase) * 0.05f;
-            visualMesh.transform.localPosition = new Vector3(0f, 0.15f + bob, 0f);
+            float bob = Mathf.Sin(Time.time * 2.5f + spinPhase) * 0.03f;
+            visualMesh.transform.localPosition = new Vector3(0f, 0.04f + bob, 0f);
             visualMesh.transform.Rotate(Vector3.up * (65f * Time.deltaTime));
+        }
+    }
+
+    private void FixedUpdate()
+    {
+        if (!IsServer || IsCollected.Value || rb == null || rb.isKinematic)
+        {
+            return;
+        }
+
+        // Apply crisp extra gravity so dropped items fall with weight rather than floating
+        if (gravityMultiplier > 1f)
+        {
+            rb.AddForce(Physics.gravity * (gravityMultiplier - 1f), ForceMode.Acceleration);
+        }
+
+        bool groundedNow = isGrounded || CheckGroundRay();
+        if (rb.linearVelocity.y > 0.75f)
+        {
+            groundedNow = false;
+        }
+        isGrounded = false;
+
+        if (groundedNow && Time.time - spawnPhysicsTime > 0.06f)
+        {
+            rb.linearDamping = groundedLinearDamping;
+            rb.angularDamping = groundedAngularDamping;
+
+            Vector3 vel = rb.linearVelocity;
+            Vector3 horiz = new Vector3(vel.x, 0f, vel.z);
+            float dampFactor = Mathf.Clamp01(groundedLateralBrake * Time.fixedDeltaTime);
+            horiz = Vector3.Lerp(horiz, Vector3.zero, dampFactor);
+
+            if (horiz.sqrMagnitude < 0.02f && Mathf.Abs(vel.y) < 0.15f)
+            {
+                horiz = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            else
+            {
+                rb.angularVelocity = Vector3.Lerp(rb.angularVelocity, Vector3.zero, dampFactor * 1.4f);
+            }
+
+            rb.linearVelocity = new Vector3(horiz.x, vel.y, horiz.z);
+        }
+        else
+        {
+            rb.linearDamping = airLinearDamping;
+            rb.angularDamping = airAngularDamping;
+        }
+    }
+
+    private void OnCollisionEnter(Collision collision)
+    {
+        EvaluateFloorContact(collision);
+    }
+
+    private void OnCollisionStay(Collision collision)
+    {
+        EvaluateFloorContact(collision);
+    }
+
+    private void EvaluateFloorContact(Collision collision)
+    {
+        if (!IsServer || collision == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            if (collision.GetContact(i).normal.y >= 0.55f)
+            {
+                isGrounded = true;
+                return;
+            }
+        }
+    }
+
+    private bool CheckGroundRay()
+    {
+        float probeDist = solidCol != null ? solidCol.radius + 0.08f : 0.30f;
+        if (Physics.Raycast(transform.position, Vector3.down, out RaycastHit hit, probeDist, ~0, QueryTriggerInteraction.Ignore))
+        {
+            return hit.collider != null && !hit.transform.IsChildOf(transform) && hit.normal.y >= 0.55f;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Temporarily disables physical collisions between this newly dropped pickup and the dropping player
+    /// so thrown items never snag or deflect off the player's own colliders.
+    /// </summary>
+    public void IgnorePlayerTemporarily(GameObject playerObj, float duration = 0.25f)
+    {
+        if (playerObj == null || solidCol == null)
+        {
+            return;
+        }
+
+        Collider[] playerCols = playerObj.GetComponentsInChildren<Collider>(true);
+        if (playerCols == null || playerCols.Length == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < playerCols.Length; i++)
+        {
+            Collider pc = playerCols[i];
+            if (pc != null && !pc.isTrigger && pc != solidCol)
+            {
+                Physics.IgnoreCollision(solidCol, pc, true);
+            }
+        }
+
+        StartCoroutine(ReEnablePlayerCollisionRoutine(playerCols, duration));
+    }
+
+    private System.Collections.IEnumerator ReEnablePlayerCollisionRoutine(Collider[] playerCols, float delay)
+    {
+        yield return new WaitForSeconds(delay);
+
+        if (solidCol == null || playerCols == null)
+        {
+            yield break;
+        }
+
+        for (int i = 0; i < playerCols.Length; i++)
+        {
+            if (playerCols[i] != null && !playerCols[i].isTrigger)
+            {
+                Physics.IgnoreCollision(solidCol, playerCols[i], false);
+            }
         }
     }
 
@@ -352,6 +622,12 @@ public class WorldItemPickup : WorldPickup
                 : $"[E] SALVAGE {itemName}  (+${totalVal})";
         }
 
+        if (idStr == "rpg")
+        {
+            string rpgState = Ammo.Value == 0 ? " (EXPENDED)" : " (1/1)";
+            return $"[E] PICK UP {itemName}{rpgState}";
+        }
+
         return count > 1 ? $"[E] PICK UP {itemName} (x{count})" : $"[E] PICK UP {itemName}";
     }
 
@@ -368,6 +644,11 @@ public class WorldItemPickup : WorldPickup
             return count > 1 ? $"{itemName} x{count} [${totalVal}]" : $"{itemName} [${totalVal}]";
         }
 
+        if (idStr == "rpg")
+        {
+            return Ammo.Value == 0 ? $"{itemName} [EXPENDED]" : $"{itemName} [1/1]";
+        }
+
         return count > 1 ? $"{itemName} x{count}" : itemName;
     }
 
@@ -376,6 +657,60 @@ public class WorldItemPickup : WorldPickup
         string idStr = ItemId.Value.ToString();
         ItemData data = ItemRegistry.GetItem(idStr);
         return data != null ? data.SlotColor : new Color(0.2f, 0.85f, 1f);
+    }
+
+    /// <summary>
+    /// Returns the total sell value if this pickup is monster salvage scrap, or 0 for equipment/gear.
+    /// </summary>
+    public int GetStackScrapValue()
+    {
+        string idStr = ItemId.Value.ToString();
+        ItemData data = ItemRegistry.GetItem(idStr);
+        if (data == null || data.Type != ItemType.Scrap)
+        {
+            return 0;
+        }
+
+        return data.BuyPrice * Mathf.Max(1, Count.Value);
+    }
+
+    /// <summary>
+    /// Server-authoritative: Relocates this world pickup cleanly back to the Staging Bunker floor
+    /// with zeroed velocity and synchronized NetworkTransform so it can be picked up and sold.
+    /// </summary>
+    public void TeleportToBunkerServer(Vector3 targetPos)
+    {
+        if (!IsServer || IsCollected.Value)
+        {
+            return;
+        }
+
+        if (rb != null)
+        {
+            rb.isKinematic = true;
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
+
+        transform.SetPositionAndRotation(targetPos, Quaternion.identity);
+
+        NetworkTransform netTransform = GetComponent<NetworkTransform>();
+        if (netTransform != null && NetworkObject != null && NetworkObject.IsSpawned)
+        {
+            netTransform.Teleport(targetPos, Quaternion.identity, transform.localScale);
+        }
+
+        if (rb != null)
+        {
+            rb.position = targetPos;
+            rb.rotation = Quaternion.identity;
+            rb.isKinematic = false;
+            rb.useGravity = true;
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
+
+        Physics.SyncTransforms();
     }
 
     public override bool CanPickup(GameObject localPlayer)
@@ -402,7 +737,7 @@ public class WorldItemPickup : WorldPickup
             return;
         }
 
-        bool added = inventory.AddItem(ItemId.Value.ToString(), Count.Value);
+        bool added = inventory.AddItem(ItemId.Value.ToString(), Count.Value, Ammo.Value);
         if (added)
         {
             CompletePickup();
@@ -441,7 +776,7 @@ public class WorldItemPickup : WorldPickup
     /// Spawns a networked pickup item into the world with physics launch velocity.
     /// Used when dropping items, breaking crates, or monster loot drops.
     /// </summary>
-    public static GameObject SpawnPickup(string itemId, int count, Vector3 position, Vector3 velocity)
+    public static GameObject SpawnPickup(string itemId, int count, Vector3 position, Vector3 velocity, int ammo = -1, bool restInPlace = false)
     {
         GameObject prefab = GetItemPickupPrefab();
         GameObject obj = prefab != null
@@ -459,14 +794,23 @@ public class WorldItemPickup : WorldPickup
             netObj = obj.AddComponent<NetworkObject>();
         }
 
+        if (obj.GetComponent<NetworkTransform>() == null)
+        {
+            NetworkTransform netTransform = obj.AddComponent<NetworkTransform>();
+            netTransform.Interpolate = true;
+        }
+
         Rigidbody rb = obj.GetComponent<Rigidbody>();
         if (rb == null)
         {
             rb = obj.AddComponent<Rigidbody>();
         }
-        rb.mass = 1.2f;
-        rb.linearDamping = 1f;
-        rb.angularDamping = 1.5f;
+        rb.mass = 1.6f;
+        rb.linearDamping = 0.35f;
+        rb.angularDamping = 2.5f;
+        rb.useGravity = true;
+        rb.isKinematic = false;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
 
         SphereCollider[] cols = obj.GetComponents<SphereCollider>();
@@ -485,6 +829,7 @@ public class WorldItemPickup : WorldPickup
             solidCol.isTrigger = false;
             solidCol.radius = 0.22f;
         }
+        solidCol.sharedMaterial = GetDropPhysicsMaterial();
 
         if (cols.Length > 1)
         {
@@ -503,14 +848,32 @@ public class WorldItemPickup : WorldPickup
             pickup = obj.AddComponent<WorldItemPickup>();
         }
 
+        pickup.spawnPhysicsTime = Time.time;
+        rb.linearDamping = pickup.airLinearDamping;
+        rb.angularDamping = pickup.airAngularDamping;
+
         netObj.Spawn();
 
         pickup.ItemId.Value = new FixedString32Bytes(itemId);
         pickup.Count.Value = count;
+        pickup.Ammo.Value = ammo >= 0 ? ammo : ItemRegistry.GetDefaultWeaponAmmo(itemId);
 
+        rb.isKinematic = false;
+        rb.useGravity = true;
         if (velocity.sqrMagnitude > 0.01f)
         {
             rb.linearVelocity = velocity;
+            rb.angularVelocity = new Vector3(Random.Range(-1.8f, 1.8f), Random.Range(-1.8f, 1.8f), Random.Range(-1.8f, 1.8f));
+        }
+        else if (restInPlace)
+        {
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
+        else
+        {
+            rb.linearVelocity = new Vector3(Random.Range(-0.6f, 0.6f), 1.4f, Random.Range(-0.6f, 0.6f));
+            rb.angularVelocity = new Vector3(Random.Range(-1.8f, 1.8f), Random.Range(-1.8f, 1.8f), Random.Range(-1.8f, 1.8f));
         }
 
         return obj;

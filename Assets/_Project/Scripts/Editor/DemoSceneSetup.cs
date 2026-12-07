@@ -158,19 +158,16 @@ public static class DemoSceneSetup
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
 
-        CapsuleCollider capsule = player.AddComponent<CapsuleCollider>();
-        capsule.height = 1.52f;
-        capsule.radius = 0.32f;
-        capsule.center = new Vector3(0f, 0.76f, 0f);
-
         // Visual body (capsule)
         GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         body.name = "Body";
         body.transform.parent = player.transform;
         body.transform.localPosition = new Vector3(0f, 1f, 0f);
         body.transform.localScale = new Vector3(0.8f, 1f, 0.8f);
-        // Remove the collider from the visual mesh (we use the root collider)
+        // Remove the primitive capsule collider from Body and generate a fitted convex MeshCollider on root
         Object.DestroyImmediate(body.GetComponent<CapsuleCollider>());
+        CharacterMeshCollider playerColGen = player.AddComponent<CharacterMeshCollider>();
+        playerColGen.EnsureColliderReady(evaluateIdleAnimator: false);
         // Give it a distinct color
         Renderer bodyRend = body.GetComponent<Renderer>();
         Material playerMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
@@ -275,11 +272,6 @@ public static class DemoSceneSetup
         rb.angularDamping = 10f;
         rb.constraints = RigidbodyConstraints.FreezeRotation;
 
-        CapsuleCollider capsule = enemy.AddComponent<CapsuleCollider>();
-        capsule.height = 2.2f;
-        capsule.radius = 0.5f;
-        capsule.center = new Vector3(0f, 1.1f, 0f);
-
         // Visual body (capsule, bigger and red)
         GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         body.name = "Body";
@@ -287,6 +279,8 @@ public static class DemoSceneSetup
         body.transform.localPosition = new Vector3(0f, 1.1f, 0f);
         body.transform.localScale = new Vector3(1f, 1.1f, 1f);
         Object.DestroyImmediate(body.GetComponent<CapsuleCollider>());
+        CharacterMeshCollider enemyColGen = enemy.AddComponent<CharacterMeshCollider>();
+        enemyColGen.EnsureColliderReady(evaluateIdleAnimator: false);
         Renderer bodyRend = body.GetComponent<Renderer>();
         Material enemyMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
         enemyMat.color = new Color(0.7f, 0.15f, 0.15f); // Angry red

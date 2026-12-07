@@ -204,14 +204,19 @@ public static class AnimationDiagnostic
             {
                 sb.AppendLine($"  NavMeshAgent: baseOffset={agent.baseOffset}, height={agent.height}, radius={agent.radius}");
             }
-            CapsuleCollider col = bruteGo.GetComponent<CapsuleCollider>();
-            if (col != null)
+            CharacterMeshCollider cmc = bruteGo.GetComponent<CharacterMeshCollider>();
+            Collider[] cols = bruteGo.GetComponentsInChildren<Collider>(true);
+            if (cmc != null && cmc.TryGetCombinedWorldBounds(out Bounds cmb))
             {
-                sb.AppendLine($"  CapsuleCollider: center={col.center}, height={col.height}, radius={col.radius}");
+                sb.AppendLine($"  CharacterMeshCollider ({cols.Length} part(s)): bounds={cmb}");
+            }
+            else if (cols.Length > 0)
+            {
+                sb.AppendLine($"  Collider ({cols[0].GetType().Name}, {cols.Length} total): bounds={cols[0].bounds}");
             }
             else
             {
-                sb.AppendLine("  CapsuleCollider: None");
+                sb.AppendLine("  Collider: None");
             }
             Rigidbody rb = bruteGo.GetComponent<Rigidbody>();
             if (rb != null)

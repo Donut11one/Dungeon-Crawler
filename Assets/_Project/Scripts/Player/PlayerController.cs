@@ -10,7 +10,6 @@ using UnityEngine.InputSystem;
 /// Supports walking, sprinting, jumping with input buffering, and air control.
 /// </summary>
 [RequireComponent(typeof(Rigidbody))]
-[RequireComponent(typeof(CapsuleCollider))]
 public class PlayerController : NetworkBehaviour
 {
     [Header("Movement")]
@@ -110,9 +109,42 @@ public class PlayerController : NetworkBehaviour
             gameObject.AddComponent<PlayerRangedCombat>();
         }
 
-        // Apply zero-friction PhysicsMaterial to avoid wall-sticking and corner snagging
-        CapsuleCollider capsule = GetComponent<CapsuleCollider>();
-        if (capsule != null)
+        // Respect manual/custom colliders if already configured; only auto-setup CharacterMeshCollider if none exist
+        CharacterMeshCollider meshColGen = GetComponent<CharacterMeshCollider>();
+        bool hasRootCustomCollider = GetComponent<CapsuleCollider>() != null ||
+                                     GetComponent<BoxCollider>() != null ||
+                                     GetComponent<SphereCollider>() != null;
+
+        if (meshColGen != null)
+        {
+            meshColGen.EnsureColliderReady(evaluateIdleAnimator: false);
+        }
+        else if (!hasRootCustomCollider)
+        {
+            Collider[] existingCols = GetComponentsInChildren<Collider>(true);
+            bool hasExistingCollider = false;
+            if (existingCols != null)
+            {
+                for (int i = 0; i < existingCols.Length; i++)
+                {
+                    if (existingCols[i] != null && !existingCols[i].isTrigger)
+                    {
+                        hasExistingCollider = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasExistingCollider)
+            {
+                meshColGen = gameObject.AddComponent<CharacterMeshCollider>();
+                meshColGen.EnsureColliderReady(evaluateIdleAnimator: false);
+            }
+        }
+
+        // Apply zero-friction PhysicsMaterial across all fitted character colliders to avoid wall snagging
+        Collider[] cols = GetComponentsInChildren<Collider>(true);
+        if (cols != null && cols.Length > 0)
         {
             PhysicsMaterial frictionless = new PhysicsMaterial("PlayerFrictionless")
             {
@@ -122,7 +154,14 @@ public class PlayerController : NetworkBehaviour
                 bounciness = 0f,
                 bounceCombine = PhysicsMaterialCombine.Minimum
             };
-            capsule.material = frictionless;
+
+            for (int i = 0; i < cols.Length; i++)
+            {
+                if (cols[i] != null && !cols[i].isTrigger && cols[i].sharedMaterial == null)
+                {
+                    cols[i].material = frictionless;
+                }
+            }
         }
     }
 
@@ -196,11 +235,16 @@ public class PlayerController : NetworkBehaviour
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.linearDamping = 0f; // Zero damping so gravity and jumping are crisp and realistic
         }
+
+        GameSettings.OnSettingsChanged -= ApplyUserSettings;
+        GameSettings.OnSettingsChanged += ApplyUserSettings;
+        ApplyUserSettings();
     }
 
     public override void OnNetworkDespawn()
     {
         CameraPitch.OnValueChanged -= OnCameraPitchChanged;
+        GameSettings.OnSettingsChanged -= ApplyUserSettings;
 
         if (IsOwner)
         {
@@ -212,6 +256,20 @@ public class PlayerController : NetworkBehaviour
                     cam.gameObject.SetActive(true);
                 }
             }
+        }
+    }
+
+    private void ApplyUserSettings()
+    {
+        if (!IsOwner)
+        {
+            return;
+        }
+
+        GameSettings.EnsureInitialized();
+        if (playerCamera != null)
+        {
+            playerCamera.fieldOfView = GameSettings.FieldOfView;
         }
     }
 
@@ -354,6 +412,11 @@ public class PlayerController : NetworkBehaviour
             }
         }
 
+        if (IsRagdolled())
+        {
+            return;
+        }
+
         if (!CanControl)
         {
             if (rb != null && !rb.isKinematic)
@@ -386,6 +449,11 @@ public class PlayerController : NetworkBehaviour
         {
             return;
         }
+        if (IsRagdolled())
+        {
+            return;
+        }
+
         if (!CanControl)
         {
             return;
@@ -561,7 +629,21 @@ public class PlayerController : NetworkBehaviour
 
     public bool CheckGrounded()
     {
-        Vector3 origin = transform.position + Vector3.up * 0.35f;
+        float footY = transform.position.y;
+        CharacterMeshCollider cmc = GetComponent<CharacterMeshCollider>();
+        if (cmc != null && cmc.TryGetCombinedWorldBounds(out Bounds colBounds))
+        {
+            footY = Mathf.Min(transform.position.y + 0.15f, colBounds.min.y);
+        }
+        else
+        {
+            Collider rootCol = GetComponent<Collider>();
+            if (rootCol != null && rootCol.enabled && !rootCol.isTrigger)
+            {
+                footY = Mathf.Min(transform.position.y + 0.15f, rootCol.bounds.min.y);
+            }
+        }
+        Vector3 origin = new Vector3(transform.position.x, footY + 0.35f, transform.position.z);
         float radius = 0.26f;
         float castDistance = 0.25f;
 
@@ -589,7 +671,8 @@ public class PlayerController : NetworkBehaviour
         }
 
         // Direct center raycast fallback for narrow ledges or edges
-        if (Physics.Raycast(transform.position + Vector3.up * 0.2f, Vector3.down, out RaycastHit hit, 0.35f, groundMask, QueryTriggerInteraction.Ignore))
+        Vector3 rayOrigin = new Vector3(transform.position.x, footY + 0.2f, transform.position.z);
+        if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 0.35f, groundMask, QueryTriggerInteraction.Ignore))
         {
             if (hit.collider != null && !hit.collider.isTrigger && !hit.collider.transform.IsChildOf(transform))
             {
@@ -627,8 +710,9 @@ public class PlayerController : NetworkBehaviour
         float clampedDeltaX = Mathf.Clamp(mouseDelta.x, -80f, 80f);
         float clampedDeltaY = Mathf.Clamp(mouseDelta.y, -80f, 80f);
 
-        float mouseX = clampedDeltaX * lookSensitivity;
-        float mouseY = clampedDeltaY * lookSensitivity;
+        float effectiveSensitivity = lookSensitivity * GameSettings.SensitivityMultiplier;
+        float mouseX = clampedDeltaX * effectiveSensitivity;
+        float mouseY = clampedDeltaY * effectiveSensitivity * (GameSettings.InvertY ? -1f : 1f);
 
         // Up / Down (Pitch)
         xRotation -= mouseY;
@@ -732,6 +816,12 @@ public class PlayerController : NetworkBehaviour
             rb.linearVelocity = Vector3.zero;
             rb.angularVelocity = Vector3.zero;
         }
+
+        PlayerRangedCombat ranged = GetComponent<PlayerRangedCombat>();
+        if (ranged != null)
+        {
+            ranged.LoadFreshRpgAmmo();
+        }
     }
 
     /// <summary>
@@ -746,6 +836,12 @@ public class PlayerController : NetworkBehaviour
 
         if (state == GameManager.GameState.Lobby || state == GameManager.GameState.Playing)
         {
+            PlayerRangedCombat ranged = GetComponent<PlayerRangedCombat>();
+            if (ranged != null)
+            {
+                ranged.LoadFreshRpgAmmo();
+            }
+
             if (CanLockCursor())
             {
                 LockCursor();

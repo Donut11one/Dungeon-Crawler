@@ -112,6 +112,10 @@ public static class NetworkPrefabBootstrapper
             NetworkManager.Singleton.NetworkConfig.Prefabs.NetworkPrefabsLists.Add(list);
         }
 
+        // Defensively register any newly created item/trap prefabs if not yet saved in DefaultNetworkPrefabs
+        RegisterPrefabIfMissing(WorldItemPickup.GetItemPickupPrefab());
+        RegisterPrefabIfMissing(PlacedLandmine.GetLandminePrefab());
+
         // Ensure PlayerPrefab is assigned on NetworkConfig if not already set
         if (NetworkManager.Singleton.NetworkConfig.PlayerPrefab == null)
         {
@@ -301,11 +305,13 @@ public static class NetworkPrefabBootstrapper
     }
 
     /// <summary>
-    /// Retrieves all enemy prefabs found in the DefaultNetworkPrefabs asset.
+    /// Retrieves all spawnable enemy prefabs found in the DefaultNetworkPrefabs asset,
+    /// omitting the model-less abstract base EnemyPrefab when concrete variants exist.
     /// </summary>
     public static List<GameObject> GetLoadedEnemyPrefabs()
     {
         List<GameObject> enemies = new List<GameObject>();
+        GameObject baseTemplate = null;
         NetworkPrefabsList list = LoadNetworkPrefabsList();
         if (list == null || list.PrefabList == null)
         {
@@ -315,23 +321,32 @@ public static class NetworkPrefabBootstrapper
         for (int i = 0; i < list.PrefabList.Count; i++)
         {
             NetworkPrefab entry = list.PrefabList[i];
-            if (entry != null && entry.Prefab != null)
+            if (entry != null && entry.Prefab != null && entry.Prefab.GetComponent<EnemyHealth>() != null)
             {
-                if (entry.Prefab.GetComponent<EnemyHealth>() != null)
+                if (entry.Prefab.name == "EnemyPrefab")
                 {
-                    if (!enemies.Contains(entry.Prefab))
-                    {
-                        enemies.Add(entry.Prefab);
-                    }
+                    baseTemplate = entry.Prefab;
+                    continue;
+                }
+
+                if (!enemies.Contains(entry.Prefab))
+                {
+                    enemies.Add(entry.Prefab);
                 }
             }
+        }
+
+        if (enemies.Count == 0 && baseTemplate != null)
+        {
+            enemies.Add(baseTemplate);
         }
 
         return enemies;
     }
 
     /// <summary>
-    /// Retrieves the generic base enemy prefab (EnemyPrefab) from DefaultNetworkPrefabs.
+    /// Retrieves a default spawnable fallback enemy prefab from DefaultNetworkPrefabs,
+    /// preferring concrete enemy variants over the model-less base EnemyPrefab.
     /// </summary>
     public static GameObject GetBaseEnemyPrefab()
     {
@@ -341,23 +356,32 @@ public static class NetworkPrefabBootstrapper
             return null;
         }
 
-        GameObject fallback = null;
+        GameObject firstVariant = null;
+        GameObject baseTemplate = null;
         for (int i = 0; i < list.PrefabList.Count; i++)
         {
             NetworkPrefab entry = list.PrefabList[i];
             if (entry != null && entry.Prefab != null && entry.Prefab.GetComponent<EnemyHealth>() != null)
             {
-                if (entry.Prefab.name == "EnemyPrefab")
+                if (entry.Prefab.name == "Enemy_FleshBrute")
                 {
                     return entry.Prefab;
                 }
-                if (fallback == null)
+                if (entry.Prefab.name == "EnemyPrefab")
                 {
-                    fallback = entry.Prefab;
+                    if (baseTemplate == null)
+                    {
+                        baseTemplate = entry.Prefab;
+                    }
+                    continue;
+                }
+                if (firstVariant == null)
+                {
+                    firstVariant = entry.Prefab;
                 }
             }
         }
 
-        return fallback;
+        return firstVariant != null ? firstVariant : baseTemplate;
     }
 }

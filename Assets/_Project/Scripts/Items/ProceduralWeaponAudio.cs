@@ -1,18 +1,64 @@
 using UnityEngine;
 
 /// <summary>
-/// Procedural audio synthesizer for weapons, shots, reload clicks, and impacts.
+/// Procedural audio synthesizer for explosive weapons, clicks, heals, and pickups.
 /// Generates crisp audio clips dynamically without requiring external .wav assets.
 /// </summary>
 public static class ProceduralWeaponAudio
 {
-    private static AudioClip nailgunClip;
-    private static AudioClip shotgunClip;
     private static AudioClip emptyClickClip;
     private static AudioClip reloadClip;
-    private static AudioClip nailImpactClip;
     private static AudioClip healClip;
     private static AudioClip coinClinkClip;
+    private static AudioClip rpgLaunchClip;
+    private static AudioClip rpgExplosionClip;
+    private static AudioClip landmineArmBeepClip;
+    private static AudioClip landmineTriggerClickClip;
+
+    public static AudioClip GetReloadClip()
+    {
+        if (reloadClip == null)
+        {
+            reloadClip = CreateReloadSound();
+        }
+        return reloadClip;
+    }
+
+    public static AudioClip GetRpgLaunchClip()
+    {
+        if (rpgLaunchClip == null)
+        {
+            rpgLaunchClip = CreateRpgLaunchSound();
+        }
+        return rpgLaunchClip;
+    }
+
+    public static AudioClip GetRpgExplosionClip()
+    {
+        if (rpgExplosionClip == null)
+        {
+            rpgExplosionClip = CreateRpgExplosionSound();
+        }
+        return rpgExplosionClip;
+    }
+
+    public static AudioClip GetLandmineArmBeepClip()
+    {
+        if (landmineArmBeepClip == null)
+        {
+            landmineArmBeepClip = CreateLandmineArmBeepSound();
+        }
+        return landmineArmBeepClip;
+    }
+
+    public static AudioClip GetLandmineTriggerClickClip()
+    {
+        if (landmineTriggerClickClip == null)
+        {
+            landmineTriggerClickClip = CreateLandmineTriggerClickSound();
+        }
+        return landmineTriggerClickClip;
+    }
 
     public static AudioClip GetCoinClinkClip()
     {
@@ -21,24 +67,6 @@ public static class ProceduralWeaponAudio
             coinClinkClip = CreateCoinClinkSound();
         }
         return coinClinkClip;
-    }
-
-    public static AudioClip GetNailgunShotClip()
-    {
-        if (nailgunClip == null)
-        {
-            nailgunClip = CreateNailgunSound();
-        }
-        return nailgunClip;
-    }
-
-    public static AudioClip GetShotgunShotClip()
-    {
-        if (shotgunClip == null)
-        {
-            shotgunClip = CreateShotgunSound();
-        }
-        return shotgunClip;
     }
 
     public static AudioClip GetEmptyClickClip()
@@ -50,24 +78,6 @@ public static class ProceduralWeaponAudio
         return emptyClickClip;
     }
 
-    public static AudioClip GetReloadClip()
-    {
-        if (reloadClip == null)
-        {
-            reloadClip = CreateReloadSound();
-        }
-        return reloadClip;
-    }
-
-    public static AudioClip GetNailImpactClip()
-    {
-        if (nailImpactClip == null)
-        {
-            nailImpactClip = CreateNailImpactSound();
-        }
-        return nailImpactClip;
-    }
-
     public static AudioClip GetHealClip()
     {
         if (healClip == null)
@@ -75,54 +85,6 @@ public static class ProceduralWeaponAudio
             healClip = CreateHealSound();
         }
         return healClip;
-    }
-
-    private static AudioClip CreateNailgunSound()
-    {
-        int sampleRate = 44100;
-        int samples = (int)(sampleRate * 0.18f); // 180ms pneumatic snap
-        float[] data = new float[samples];
-
-        for (int i = 0; i < samples; i++)
-        {
-            float t = (float)i / sampleRate;
-            float envelope = Mathf.Exp(-t * 32f);
-
-            // High frequency metallic punch + pneumatic white noise hiss
-            float freq = 820f * Mathf.Exp(-t * 24f);
-            float tone = Mathf.Sin(2f * Mathf.PI * freq * t);
-            float noise = (Random.value * 2f - 1f) * Mathf.Exp(-t * 18f);
-
-            data[i] = (tone * 0.65f + noise * 0.35f) * envelope;
-        }
-
-        AudioClip clip = AudioClip.Create("NailgunShot", samples, 1, sampleRate, false);
-        clip.SetData(data, 0);
-        return clip;
-    }
-
-    private static AudioClip CreateShotgunSound()
-    {
-        int sampleRate = 44100;
-        int samples = (int)(sampleRate * 0.45f); // 450ms heavy blast
-        float[] data = new float[samples];
-
-        for (int i = 0; i < samples; i++)
-        {
-            float t = (float)i / sampleRate;
-            float envelope = Mathf.Exp(-t * 9.5f);
-
-            // Deep punch bass boom + chaotic explosive noise
-            float bass = Mathf.Sin(2f * Mathf.PI * 95f * t) * Mathf.Exp(-t * 12f);
-            float mid = Mathf.Sin(2f * Mathf.PI * 280f * t) * Mathf.Exp(-t * 22f);
-            float blastNoise = (Random.value * 2f - 1f) * Mathf.Exp(-t * 7.5f);
-
-            data[i] = (bass * 0.45f + mid * 0.25f + blastNoise * 0.55f) * envelope;
-        }
-
-        AudioClip clip = AudioClip.Create("ShotgunBlast", samples, 1, sampleRate, false);
-        clip.SetData(data, 0);
-        return clip;
     }
 
     private static AudioClip CreateEmptyClickSound()
@@ -147,42 +109,22 @@ public static class ProceduralWeaponAudio
     private static AudioClip CreateReloadSound()
     {
         int sampleRate = 44100;
-        int samples = (int)(sampleRate * 0.32f); // 320ms slide-clack
+        int samples = (int)(sampleRate * 0.34f); // Heavy warhead slide + lock click
         float[] data = new float[samples];
 
         for (int i = 0; i < samples; i++)
         {
             float t = (float)i / sampleRate;
-            float envelope1 = Mathf.Exp(-Mathf.Abs(t - 0.05f) * 60f);
-            float envelope2 = Mathf.Exp(-Mathf.Abs(t - 0.18f) * 60f);
-            float clack = Mathf.Sin(2f * Mathf.PI * 1400f * t) * envelope1 +
-                          Mathf.Sin(2f * Mathf.PI * 1850f * t) * envelope2;
-            float noise = (Random.value * 2f - 1f) * (envelope1 + envelope2) * 0.3f;
+            float envSlide = Mathf.Exp(-Mathf.Abs(t - 0.06f) * 38f);
+            float envLock = Mathf.Exp(-Mathf.Abs(t - 0.21f) * 75f);
+            float clack = Mathf.Sin(2f * Mathf.PI * 720f * t) * envSlide
+                        + Mathf.Sin(2f * Mathf.PI * 1550f * t) * envLock;
+            float noise = (Random.value * 2f - 1f) * (envSlide + envLock) * 0.25f;
 
-            data[i] = (clack * 0.7f + noise * 0.3f);
+            data[i] = Mathf.Clamp(clack * 0.65f + noise * 0.3f, -0.9f, 0.9f);
         }
 
-        AudioClip clip = AudioClip.Create("ReloadClack", samples, 1, sampleRate, false);
-        clip.SetData(data, 0);
-        return clip;
-    }
-
-    private static AudioClip CreateNailImpactSound()
-    {
-        int sampleRate = 44100;
-        int samples = (int)(sampleRate * 0.10f); // 100ms metallic thwack
-        float[] data = new float[samples];
-
-        for (int i = 0; i < samples; i++)
-        {
-            float t = (float)i / sampleRate;
-            float envelope = Mathf.Exp(-t * 45f);
-            float metal = Mathf.Sin(2f * Mathf.PI * 1650f * t);
-            float thud = Mathf.Sin(2f * Mathf.PI * 340f * t);
-            data[i] = (metal * 0.6f + thud * 0.4f) * envelope;
-        }
-
-        AudioClip clip = AudioClip.Create("NailImpact", samples, 1, sampleRate, false);
+        AudioClip clip = AudioClip.Create("RpgReloadClack", samples, 1, sampleRate, false);
         clip.SetData(data, 0);
         return clip;
     }
@@ -225,6 +167,110 @@ public static class ProceduralWeaponAudio
         }
 
         AudioClip clip = AudioClip.Create("CoinClink", samples, 1, sampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip CreateRpgLaunchSound()
+    {
+        int sampleRate = 44100;
+        int samples = (int)(sampleRate * 0.42f);
+        float[] data = new float[samples];
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = (float)i / sampleRate;
+            float thumpEnv = Mathf.Exp(-t * 28f);
+            float thumpFreq = Mathf.Lerp(190f, 65f, Mathf.Clamp01(t / 0.12f));
+            float thump = Mathf.Sin(2f * Mathf.PI * thumpFreq * t) * thumpEnv;
+
+            float whooshEnv = Mathf.Clamp01(t / 0.04f) * Mathf.Exp(-t * 5.2f);
+            float white = Random.value * 2f - 1f;
+            float hissTone = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(550f, 180f, t / 0.42f) * t);
+            float whoosh = (white * 0.78f + hissTone * 0.22f) * whooshEnv;
+
+            data[i] = Mathf.Clamp((thump * 0.65f + whoosh * 0.55f), -0.95f, 0.95f);
+        }
+
+        AudioClip clip = AudioClip.Create("RpgLaunch", samples, 1, sampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip CreateRpgExplosionSound()
+    {
+        int sampleRate = 44100;
+        int samples = (int)(sampleRate * 0.95f);
+        float[] data = new float[samples];
+
+        float prevNoise = 0f;
+        for (int i = 0; i < samples; i++)
+        {
+            float t = (float)i / sampleRate;
+
+            // Deep initial shockwave thump
+            float bassEnv = Mathf.Exp(-t * 6.5f);
+            float bassFreq = Mathf.Lerp(145f, 34f, Mathf.Clamp01(t / 0.22f));
+            float subBass = Mathf.Sin(2f * Mathf.PI * bassFreq * t) * bassEnv;
+
+            // Low-passed roar + crisp shrapnel crackle
+            float rawNoise = Random.value * 2f - 1f;
+            prevNoise = Mathf.Lerp(prevNoise, rawNoise, t < 0.08f ? 0.55f : 0.18f);
+            float crackEnv = Mathf.Exp(-t * 16f);
+            float roarEnv = Mathf.Exp(-t * 3.4f);
+
+            float mixed = subBass * 0.72f + rawNoise * crackEnv * 0.42f + prevNoise * roarEnv * 0.58f;
+            data[i] = Mathf.Clamp(mixed * 0.92f, -0.95f, 0.95f);
+        }
+
+        AudioClip clip = AudioClip.Create("RpgExplosion", samples, 1, sampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip CreateLandmineArmBeepSound()
+    {
+        int sampleRate = 44100;
+        int samples = (int)(sampleRate * 0.24f); // Metallic plant thud + short electronic arm chirp
+        float[] data = new float[samples];
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = (float)i / sampleRate;
+            float thudEnv = Mathf.Exp(-t * 42f);
+            float thud = Mathf.Sin(2f * Mathf.PI * 135f * t) * thudEnv;
+
+            float chirpEnv = Mathf.Exp(-Mathf.Abs(t - 0.12f) * 32f);
+            float chirp = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(980f, 1560f, Mathf.Clamp01((t - 0.06f) / 0.14f)) * t) * chirpEnv;
+
+            data[i] = Mathf.Clamp(thud * 0.55f + chirp * 0.55f, -0.9f, 0.9f);
+        }
+
+        AudioClip clip = AudioClip.Create("LandmineArmBeep", samples, 1, sampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip CreateLandmineTriggerClickSound()
+    {
+        int sampleRate = 44100;
+        int samples = (int)(sampleRate * 0.16f); // Sharp mechanical pressure snap + urgent high double chirp
+        float[] data = new float[samples];
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = (float)i / sampleRate;
+            float snapEnv = Mathf.Exp(-t * 95f);
+            float noise = (Random.value * 2f - 1f) * snapEnv * 0.6f;
+            float clickTone = Mathf.Sin(2f * Mathf.PI * 2200f * t) * snapEnv;
+
+            float beep1 = Mathf.Sin(2f * Mathf.PI * 1950f * t) * Mathf.Exp(-Mathf.Abs(t - 0.045f) * 80f);
+            float beep2 = Mathf.Sin(2f * Mathf.PI * 2450f * t) * Mathf.Exp(-Mathf.Abs(t - 0.105f) * 80f);
+
+            data[i] = Mathf.Clamp(clickTone * 0.6f + noise + (beep1 + beep2) * 0.55f, -0.95f, 0.95f);
+        }
+
+        AudioClip clip = AudioClip.Create("LandmineTriggerClick", samples, 1, sampleRate, false);
         clip.SetData(data, 0);
         return clip;
     }

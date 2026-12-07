@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Events;
@@ -15,6 +16,7 @@ public class DungeonLever : NetworkBehaviour
 {
     [Header("Lever Settings")]
     [SerializeField] private string leverName = "Security Lever";
+    [Tooltip("Channel(s) controlled by this lever. Share one channel across multiple doors, or separate multiple channels with commas (e.g. GateA, GateB).")]
     [SerializeField] private string mechanismChannel = "";
     [SerializeField] private bool toggleable = true;
     [SerializeField] private float resetDelay = 0f; // 0 = permanent until toggled; > 0 = timed auto-reset
@@ -30,6 +32,16 @@ public class DungeonLever : NetworkBehaviour
     public UnityEvent<bool> OnLeverToggled;
     public static event System.Action<string, bool> OnMechanismToggled;
 
+    private static readonly char[] ChannelSeparators = new char[] { ',', ';', '|' };
+
+    public string LeverName
+    {
+        get
+        {
+            return leverName;
+        }
+    }
+
     public string MechanismChannel
     {
         get
@@ -38,13 +50,134 @@ public class DungeonLever : NetworkBehaviour
         }
     }
 
+    public float ResetDelay
+    {
+        get
+        {
+            return resetDelay;
+        }
+    }
+
+    public bool Toggleable
+    {
+        get
+        {
+            return toggleable;
+        }
+    }
+
     public void SetMechanismChannel(string channel)
     {
         mechanismChannel = channel;
+        if (IsServer && IsSpawned)
+        {
+            netMechanismChannel.Value = mechanismChannel ?? "";
+            if (!string.IsNullOrEmpty(mechanismChannel))
+            {
+                DungeonDoor.EvaluateDoorsForChannel(mechanismChannel);
+            }
+        }
+    }
+
+    public void SetResetDelay(float delay)
+    {
+        resetDelay = Mathf.Max(0f, delay);
+    }
+
+    public void SetToggleable(bool canToggle)
+    {
+        toggleable = canToggle;
+    }
+
+    public void Configure(string name, string channel, float delay = 0f, bool canToggle = true)
+    {
+        leverName = string.IsNullOrEmpty(name) ? "Security Lever" : name;
+        mechanismChannel = channel ?? "";
+        resetDelay = Mathf.Max(0f, delay);
+        toggleable = canToggle;
+
+        if (IsServer && IsSpawned)
+        {
+            netLeverName.Value = leverName;
+            netMechanismChannel.Value = mechanismChannel;
+        }
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        activeLevers.Clear();
+        FocusedLever = null;
+        OnMechanismToggled = null;
+        promptTexture = null;
+    }
+
+    /// <summary>
+    /// Splits a channel specification string (single channel or comma/semicolon/pipe-separated list)
+    /// into normalized, non-empty channel tokens.
+    /// </summary>
+    public static string[] SplitChannels(string channelSpec)
+    {
+        if (string.IsNullOrWhiteSpace(channelSpec))
+        {
+            return System.Array.Empty<string>();
+        }
+
+        string[] raw = channelSpec.Split(ChannelSeparators, System.StringSplitOptions.RemoveEmptyEntries);
+        List<string> cleaned = new List<string>(raw.Length);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            string token = raw[i].Trim();
+            if (!string.IsNullOrEmpty(token))
+            {
+                cleaned.Add(token);
+            }
+        }
+
+        return cleaned.ToArray();
+    }
+
+    /// <summary>
+    /// Returns true if two channel specifications share at least one channel token (case-insensitive).
+    /// Enables a single lever to activate multiple doors across shared or multiple named channels.
+    /// </summary>
+    public static bool ChannelsOverlap(string channelSpecA, string channelSpecB)
+    {
+        string[] listA = SplitChannels(channelSpecA);
+        string[] listB = SplitChannels(channelSpecB);
+        if (listA.Length == 0 || listB.Length == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < listA.Length; i++)
+        {
+            for (int j = 0; j < listB.Length; j++)
+            {
+                if (string.Equals(listA[i], listB[j], System.StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public NetworkVariable<bool> IsPulled = new NetworkVariable<bool>(
         false,
+        NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server
+    );
+
+    private readonly NetworkVariable<FixedString64Bytes> netLeverName = new NetworkVariable<FixedString64Bytes>(
+        "Security Lever",
+        NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server
+    );
+
+    private readonly NetworkVariable<FixedString128Bytes> netMechanismChannel = new NetworkVariable<FixedString128Bytes>(
+        "",
         NetworkVariableReadPermission.Everyone,
         NetworkVariableWritePermission.Server
     );
@@ -74,6 +207,18 @@ public class DungeonLever : NetworkBehaviour
             activeLevers.Add(this);
         }
 
+        if (IsServer)
+        {
+            netLeverName.Value = leverName ?? "";
+            netMechanismChannel.Value = mechanismChannel ?? "";
+        }
+        else
+        {
+            SyncConfigFromNetworkVariables();
+            netLeverName.OnValueChanged += OnNetNameChanged;
+            netMechanismChannel.OnValueChanged += OnNetChannelChanged;
+        }
+
         IsPulled.OnValueChanged += OnPulledStateChanged;
         UpdateVisuals(IsPulled.Value, false);
 
@@ -83,9 +228,31 @@ public class DungeonLever : NetworkBehaviour
         }
     }
 
+    private void SyncConfigFromNetworkVariables()
+    {
+        string syncedName = netLeverName.Value.ToString();
+        if (!string.IsNullOrEmpty(syncedName))
+        {
+            leverName = syncedName;
+        }
+        mechanismChannel = netMechanismChannel.Value.ToString();
+    }
+
+    private void OnNetNameChanged(FixedString64Bytes prev, FixedString64Bytes curr)
+    {
+        SyncConfigFromNetworkVariables();
+    }
+
+    private void OnNetChannelChanged(FixedString128Bytes prev, FixedString128Bytes curr)
+    {
+        SyncConfigFromNetworkVariables();
+    }
+
     public override void OnNetworkDespawn()
     {
         IsPulled.OnValueChanged -= OnPulledStateChanged;
+        netLeverName.OnValueChanged -= OnNetNameChanged;
+        netMechanismChannel.OnValueChanged -= OnNetChannelChanged;
 
         if (activeLevers.Contains(this))
         {
@@ -361,7 +528,7 @@ public class DungeonLever : NetworkBehaviour
                 continue;
             }
 
-            if (string.Equals(lever.MechanismChannel, channel, System.StringComparison.OrdinalIgnoreCase))
+            if (ChannelsOverlap(lever.MechanismChannel, channel))
             {
                 totalCount++;
                 if (lever.IsPulled.Value)
@@ -428,7 +595,8 @@ public class DungeonLever : NetworkBehaviour
             {
                 fontSize = 12,
                 alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
             };
             tagStyle.normal.textColor = accentColor;
 
@@ -437,29 +605,26 @@ public class DungeonLever : NetworkBehaviour
             {
                 statusTag = $"{statusTag} ({pulled}/{total} ACTIVATED)";
             }
-            GUI.Label(new Rect(tagX - 100f, tagY - 12f, 200f, 24f), $"{leverName} [{statusTag}]", tagStyle);
+            GUI.Label(new Rect(tagX - 160f, tagY - 12f, 320f, 24f), $"{leverName} [{statusTag}]", tagStyle);
         }
 
         // 2. Centered HUD action prompt
         string multiInfo = hasMultiLevers ? $"  ({pulled}/{total} ACTIVATED)" : "";
         string actionText = IsPulled.Value ? $"[E] RESET {leverName.ToUpper()}{multiInfo}" : $"[E] PULL {leverName.ToUpper()}{multiInfo}";
-        float promptW = Mathf.Max(260f, actionText.Length * 9.5f);
-        float promptH = 34f;
-        float promptX = (Screen.width - promptW) * 0.5f;
-        float promptY = Screen.height * 0.5f + 48f;
-
-        DrawPromptRect(new Rect(promptX, promptY, promptW, promptH), new Color(0.06f, 0.08f, 0.12f, 0.92f));
-        DrawPromptRect(new Rect(promptX - 1f, promptY - 1f, promptW + 2f, 2f), accentColor);
-
         GUIStyle promptStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 13,
             alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold
+            fontStyle = FontStyle.Bold,
+            wordWrap = true
         };
         promptStyle.normal.textColor = new Color(1f, 0.95f, 0.75f);
 
-        GUI.Label(new Rect(promptX, promptY, promptW, promptH), actionText, promptStyle);
+        Rect promptRect = GameHUD.ComputeCenteredBoxRect(actionText, promptStyle, 260f, Screen.height * 0.5f + 48f, 32f, 12f, 34f);
+        DrawPromptRect(promptRect, new Color(0.06f, 0.08f, 0.12f, 0.92f));
+        DrawPromptRect(new Rect(promptRect.x - 1f, promptRect.y - 1f, promptRect.width + 2f, 2f), accentColor);
+
+        GUI.Label(promptRect, actionText, promptStyle);
     }
 
     private static void DrawPromptRect(Rect rect, Color color)
